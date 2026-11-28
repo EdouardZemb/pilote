@@ -11,6 +11,7 @@
 
 pub mod bureau;
 pub mod cli;
+pub mod element;
 #[cfg(test)]
 pub mod faux;
 pub mod fenetre;
@@ -18,6 +19,7 @@ pub mod gestes;
 pub mod journal;
 pub mod processus;
 pub mod refus;
+pub mod selecteur;
 pub mod sortie;
 pub mod texte;
 pub mod touches;

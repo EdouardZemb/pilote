@@ -2,6 +2,7 @@
 
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0004](0004-interface-sortie-codes-et-selecteur.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 7, 8, 11 et 12, et ce que la décision 5 dit des candidates ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 4, 6 et 7, et, pour la frappe par la disposition du clavier, 2 et 9
+- **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
 
 ## Contexte
 
@@ -53,8 +54,9 @@ L'option 4.
 **Les échappements.** Dans un nom, `\` s'écrit `\\`, un retour à la ligne `\n`, un retour chariot
 `\r`, une tabulation `\t`, `>` s'écrit `\>`, et tout autre caractère de contrôle, U+2028 et U+2029
 compris, `\u{XXXX}`, en chiffres hexadécimaux majuscules, quatre au moins. Une valeur porte les
-mêmes échappements, et s'écrit entre guillemets si elle contient une espace ou un guillemet, ses
-guillemets en `\"` ; une valeur vide s'écrit `""`, une valeur absente n'a pas sa clé. Chaque
+mêmes échappements, et s'écrit entre guillemets si elle contient une espace — tout caractère blanc
+d'Unicode resté tel quel après l'échappement, U+00A0, U+2007 et U+202F compris — ou un guillemet,
+ses guillemets en `\"` ; une valeur vide s'écrit `""`, une valeur absente n'a pas sa clé. Chaque
 message échappe de même les noms, les titres, les chemins et les caractères qu'il cite, chaque titre
 entre chevrons. `--nom` et `--titre` reçoivent le texte brut, sans échappement.
 
@@ -180,16 +182,38 @@ n'a pas reçu sa ligne ».
 
 ### Le sélecteur
 
-- `--nom` compare en égalité exacte, après normalisation NFC, les espaces insécables comptées pour
-  des espaces ; `--contient` compare en sous-chaîne ; `--type` filtre sur le type ; `--id` sur
-  l'identifiant d'automatisation ; `--classe` sur la classe.
-- `--dans <nom>` garde les éléments dont un ancêtre, de tout type hors la fenêtre et le document,
-  porte ce nom, à toute profondeur : deux groupes emboîtés de même nom comptent tous deux. Le champ
-  `dans=` nomme le plus proche ancêtre nommé de type `Group`, ou, à défaut, le plus proche ancêtre
-  nommé hors la fenêtre et le document.
-- Plusieurs éléments trouvés sans `--rang` font refuser, avec le code 2 et le nombre de candidats.
-- `--rang` compte à partir de 1.
-- `trouver` liste tous les candidats, avec leur rang.
+- Les candidats sont tous les éléments de l'arbre lu, sauf la fenêtre retenue W elle-même et les
+  éléments écartés ([ADR-0005](0005-garde-fous-fenetre-retenue-et-premier-plan.md), « Ce qu'on lit
+  reste dans la fenêtre retenue »), en ordre de document ; les options se cumulent.
+- `--nom` compare en égalité exacte, `--contient` en sous-chaîne. `--nom`, `--contient`, `--dans`
+  et `--egale` comparent après la normalisation NFC, U+00A0, U+202F et U+2007 comptés pour des
+  espaces, des deux côtés, sensibles à la casse. `--id` compare l'identifiant d'automatisation et
+  `--classe` la classe, en égalité exacte, sans normalisation.
+- `--type` prend un nom de la table des 41 types de l'automatisation (`Button` … `AppBar`, 50000 à
+  50040), sans égard à la casse ASCII ; un nom inconnu sort en 64 à l'analyse, « type inconnu :
+  <type> », le type échappé.
+- `--dans <nom>` garde les éléments dont un ancêtre porte ce nom, à toute profondeur ; ni W, ni un
+  ancêtre de type `Window` ou `Document` ne comptent : deux groupes emboîtés de même nom comptent
+  tous deux, et les éléments d'un dialogue que W possède ne se désignent pas par le nom du
+  dialogue. Le champ `dans=` nomme le plus proche ancêtre nommé de type `Group`, ou, à défaut, le
+  plus proche ancêtre nommé hors la fenêtre et le document.
+- `--contient` et `--dans`, celui du sélecteur comme celui d'`arbre`, refusent un texte vide, en 64
+  à l'analyse (« valeur refusée : --contient <CONTIENT> », « valeur refusée : --dans <DANS> ») :
+  vide, `--contient` ne filtrerait rien et `--dans` retiendrait tout ce qui est sous un ancêtre sans
+  nom, que le champ `dans=` ne nomme jamais, quand chacun compte pour un sélecteur non vide ;
+  `--nom`, `--id` et `--classe` admettent le texte vide, qui désigne un élément sans nom, sans
+  identifiant ou sans classe.
+- `--rang` compte à partir de 1, jusqu'à `u32::MAX` : `clap` refuse 0 (64, « valeur refusée :
+  --rang <RANG> »).
+- Un seul élément doit répondre : aucun sort en 2, « aucun élément ne répond au sélecteur » ;
+  plusieurs sans `--rang`, en 2 avec leur nombre, « plusieurs éléments répondent au sélecteur :
+  <n> ; --rang départage » ; un rang au-delà des candidats, en 2, « aucun élément au rang <r> :
+  <n> candidats ».
+- `focaliser`, `invoquer`, `choisir`, `defiler` et `valeur` exigent au moins une option parmi
+  `--nom`, `--contient`, `--type`, `--id`, `--classe` et `--dans` (64, « sélecteur vide : --nom,
+  --contient, --type, --id, --classe ou --dans ») : `--rang` seul ne désigne rien. `trouver` sans
+  option rend tous les candidats, chacun avec son rang ; `focus` filtre l'élément focalisé, et
+  refuse `--rang` (64, « options incompatibles : --rang <RANG> »).
 
 Le choix d'un élément se fait dans le domaine pur, sur l'arbre que la couche Windows a lu
 ([ADR-0003](0003-domaine-pur-et-couche-windows.md)).
@@ -219,10 +243,12 @@ qui n'offre pas le motif fait sortir en 3. `arbre` montre tous les éléments de
 
 Au-delà, l'usage refuse (64) : `--attendre` jusqu'à 30 000 ms ; `--fois` de 1 à 100 ; `--max` à
 400 par défaut, de 1 à 10 000 ; un texte à taper de 1 à 10 000 caractères, quelle que soit sa
-source, et un fichier ou une entrée standard de 40 006 octets au plus ; `--crans` de -50 à 50, sauf 0 ; `--pendant` de 1 à 300 s ; `--equivalent` de 100 à 400 ;
-`--a` de 0 à 100. `--crans` admet un nombre négatif, et les options de texte (`--texte`, `--nom`,
-`--contient`, `--titre`, `--id`, `--classe`, `--dans`, `--egale`) une valeur qui commence par un
-tiret.
+source, et un fichier ou une entrée standard de 40 006 octets au plus ; `--crans` de -50 à 50,
+sauf 0 ; `--pendant` de 1 à 300 s ; `--equivalent` de 100 à 400 ; `--a` de 0 à 100. `--crans`,
+`--x` et `--y` admettent un nombre négatif à l'analyse, et les options de texte (`--texte`,
+`--nom`, `--contient`, `--titre`, `--id`, `--classe`, `--dans`, `--egale`) une valeur qui commence
+par un tiret. `--x` et `--y` sont des pixels physiques depuis le coin haut gauche de la zone
+cliente ; un `--crans` positif tourne la molette vers le haut.
 
 Les 40 006 octets sont ceux du plus long texte admis : la BOM de l'UTF-16LE (2 octets), 10 000
 caractères hors du plan de base (4 octets chacun) et le CRLF final que le décodage retire
@@ -302,6 +328,33 @@ Précisé pendant l'exécution de la tranche, les 21 et 22/11/2026.
 - Limite connue : une écriture ratée sur la sortie standard ne change pas le code de sortie, et un
   `fenetres` peut sortir en 0 sans sa ligne : l'issue est jugée avant d'être écrite.
 
+### Ce que la tranche 2 précise ou change
+
+Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2026, et pendant son
+exécution.
+
+- Un changement amende cet ADR en place, selon `docs/modele/documentation.md`, et non plus par un
+  nouvel ADR (« Conséquences »).
+- Une valeur s'écrit entre guillemets dès que son texte échappé porte un caractère blanc d'Unicode,
+  U+00A0, U+2007 et U+202F compris, et non plus la seule espace ASCII : la ligne d'un élément y fait
+  passer des textes que l'application pilotée choisit (`id`, `classe`, `valeur`, `raccourci`,
+  `acces`, `dans`), et `id=a<U+00A0>motdepasse=oui`, sans guillemets, se lirait comme une clé
+  forgée. La tabulation, le retour et les autres caractères que l'échappement écrit (`\t`, `\n`,
+  `\u{XXXX}`) ne changent pas de forme (« Les échappements »).
+- Les candidats du sélecteur sont les éléments de l'arbre, sauf W et les éléments écartés ;
+  `--nom`, `--contient`, `--dans` et `--egale` comparent après NFC, U+00A0, U+202F et U+2007
+  comptés pour des espaces, des deux côtés ; `--type` prend un nom de la table des 41 types sans
+  égard à la casse ASCII, et un nom inconnu sort en 64 ; `focaliser`, `invoquer`, `choisir`,
+  `defiler` et `valeur` refusent le sélecteur vide, en 64 ; `--rang` va de 1 à `u32::MAX`, borné
+  par `clap` ; `focus` refuse `--rang`, en 64 (« Le sélecteur »).
+- `--contient` et `--dans`, celui du sélecteur comme celui d'`arbre`, refusent un texte vide, en
+  64 à l'analyse : vide, chacun compterait pour un sélecteur non vide sans rien désigner, et
+  `invoquer --contient "" --rang 1` agirait sur le premier élément de W ; `--nom`, `--id` et
+  `--classe` gardent le texte vide, qui désigne un élément sans nom, sans identifiant ou sans classe
+  (« Le sélecteur »).
+- `--x` et `--y` admettent un nombre négatif à l'analyse, et sont des pixels physiques depuis le
+  coin haut gauche de la zone cliente ; un `--crans` positif tourne vers le haut (« Les bornes »).
+
 ## Conséquences
 
 - La compétence décrit ce format, ces codes et ces messages ; un test du domaine garde chaque forme
@@ -309,7 +362,59 @@ Précisé pendant l'exécution de la tranche, les 21 et 22/11/2026.
 - Une sous-commande pas encore livrée a déjà son usage, ses bornes et sa ligne au journal : la livrer
   ne change pas ce que la session écrit.
 - **Difficile à changer** : tout ce que les sessions lisent, le format des lignes, le sens des codes
-  et les messages. Un changement passe par un nouvel ADR et par la compétence, dans la même PR.
+  et les messages. Un changement amende cet ADR en place (`docs/modele/documentation.md`), avec la
+  compétence dans la même PR dès qu'elle existe.
+
+## Confirmation
+
+Les règles et les tests qui les tiennent, nommés par leur chemin :
+
+- **Une valeur entre guillemets dès qu'elle porte un blanc ou un guillemet** (« Les
+  échappements ») : `src/domaine/sortie.rs`, `valeur_entre_guillemets_si_blanc_d_unicode`,
+  `valeur_entre_guillemets_si_espace_ou_guillemet`, `valeur_vide_s_ecrit_guillemets` et
+  `valeur_echappe_ses_caracteres` : l'espace, U+00A0, U+2007, U+202F, U+3000 et le guillemet mettent
+  la valeur entre guillemets, ces blancs gardés tels quels ; une tabulation, écrite `\t`, et un
+  retour, écrit `\n`, n'en mettent pas ; vide, elle s'écrit `""`.
+- **Les candidats et la comparaison des options du sélecteur** (« Le sélecteur ») :
+  `src/domaine/selecteur.rs`, `candidats_excluent_la_racine_et_les_ecartes`,
+  `nom_compte_les_insecables_pour_des_espaces`, `contient_et_dans_comparent_apres_normalisation`,
+  `nom_est_sensible_a_la_casse_et_contient_une_sous_chaine`, `type_sans_egard_a_la_casse`,
+  `id_et_classe_exacts` et `nom_et_id_en_egalite_et_non_en_sous_chaine` : ni W ni un élément écarté
+  ne sont candidats ; U+00A0, U+202F et U+2007 valent une espace et une lettre décomposée sa forme
+  NFC, du côté de l'élément comme de l'option, pour `--nom`, `--contient` et `--dans` ; la casse
+  compte ; `--type` ne la compte pas ; `--id` et `--classe` comparent tels quels ; ni une partie
+  stricte d'un nom ou d'un identifiant, ni un texte plus long, ne répondent à `--nom` ou à `--id`.
+- **`--contient` et `--dans` non vides** (« Le sélecteur ») : `src/domaine/cli.rs`,
+  `contient_et_dans_refusent_un_texte_vide` : `--contient ""` et `--dans ""`, du sélecteur comme
+  d'`arbre`, sortent en 64, « valeur refusée : --contient <CONTIENT> » et « valeur refusée : --dans
+  <DANS> » ; `--nom ""`, `--id ""` et `--classe ""` passent, avec leur texte vide.
+- **`--dans` et les sous-arbres de `arbre --dans`** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
+  `dans_garde_tout_ancetre_hors_fenetre_et_document`, `sous_arbres_les_plus_exterieurs`,
+  `sous_arbres_ignorent_les_ecartes`, `sous_arbres_freres_en_ordre_de_document`,
+  `racine_volet_ne_compte_pas_pour_dans` et `dans_lu_sur_une_ligne_designe_l_element` : deux groupes
+  emboîtés de même nom comptent tous deux ; ni W, ni un `Document`, ni un dialogue `Window` ne
+  comptent, et le volet de W, témoin, compte ; la racine ne compte pas, même typée `Pane` ; une
+  racine de sous-arbre est la plus extérieure, jamais un élément écarté, et deux groupes frères de
+  même nom en sont deux, en ordre de document ; le champ `dans=` et `--dans` comptent les mêmes
+  ancêtres, si bien qu'un candidat dont la ligne dit `dans=X` répond à `--dans X`.
+- **Un seul élément, sinon 2** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
+  `choisir_un_refuse_l_ambiguite_et_le_rang_au_dela` et
+  `rang_sans_candidat_dit_qu_aucun_element_ne_repond` : l'unique candidat sans `--rang`, le r-ième
+  avec lui, et les trois messages du code 2, mot pour mot ; sans candidat, « aucun élément ne
+  répond au sélecteur », avec `--rang` comme sans.
+- **Le sélecteur vide et le type inconnu** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
+  `selecteur_vide_et_type_inconnu`, `type_inconnu_echappe` et
+  `chaque_option_seule_rend_le_selecteur_non_vide` : 64 et leurs messages, le type tapé échappé ;
+  `--rang` seul est un sélecteur vide, et chacune des six autres options, seule, ne l'est pas.
+- **`--rang` à partir de 1** (« Le sélecteur ») : `src/domaine/cli.rs`, `rang_zero_sort_en_64` et
+  `bornes_des_options` : 0 sort en 64, « valeur refusée : --rang <RANG> », 1 passe.
+- **Les bornes, les nombres négatifs et les valeurs à tiret** (« Les bornes ») :
+  `src/domaine/cli.rs`, `bornes_des_options`, `clic_accepte_un_point_negatif`,
+  `molette_accepte_des_crans_negatifs`, `options_de_texte_admettent_un_tiret`,
+  `taper_accepte_un_texte_qui_commence_par_un_tiret` et `aide_des_crans_dit_le_sens` : les bornes
+  de chaque option ; `--x`, `--y` et `--crans` négatifs ; chaque option de texte du sélecteur, de
+  `valeur`, d'`arbre`, de la cible et de `taper` porte une valeur à tiret ; l'aide de `molette` dit
+  le sens des crans.
 
 ## Révision
 

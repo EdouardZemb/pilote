@@ -1,7 +1,8 @@
 //! L'analyse des arguments de `pilote` : les 21 sous-commandes du lot, leurs options et leurs
-//! bornes (décision 11 du plan maître), par clap. L'analyse ne lit aucune fenêtre. L'aide et la
+//! bornes (ADR-0006, « Les bornes »), par clap. L'analyse ne lit aucune fenêtre. L'aide et la
 //! version arrivent en `Aide` de code `Fait` ; toute autre erreur de clap, en `Aide` de code
-//! `Usage`, son message traduit en français, en une ligne, le texte tapé échappé (décision 6).
+//! `Usage`, son message traduit en français, en une ligne, le texte tapé échappé (ADR-0006, « Les
+//! messages »).
 
 use crate::domaine::sortie::Code;
 use crate::domaine::sortie::echapper;
@@ -273,6 +274,17 @@ fn fenetre_valide(texte: &str) -> Result<String, String> {
     }
 }
 
+/// Le texte de `--contient` et de `--dans` : non vide (ADR-0006, « Le sélecteur »). Vide,
+/// `--contient` ne filtrerait rien, et `--dans` retiendrait tout ce qui est sous un ancêtre sans
+/// nom, que le champ `dans=` ne nomme jamais, quand chacun compte pour un sélecteur non vide.
+fn texte_non_vide(texte: &str) -> Result<String, String> {
+    if texte.is_empty() {
+        Err("un texte non vide".to_string())
+    } else {
+        Ok(texte.to_string())
+    }
+}
+
 /// Les crans de `--crans` : de -50 à 50, sauf 0.
 fn crans_valides(texte: &str) -> Result<i32, String> {
     let crans: i32 = texte.parse().map_err(|_| "un nombre entier".to_string())?;
@@ -323,8 +335,8 @@ struct ArgsSelecteur {
     /// Le nom de l'élément.
     #[arg(long, allow_hyphen_values = true)]
     nom: Option<String>,
-    /// Un texte que le nom de l'élément contient.
-    #[arg(long, allow_hyphen_values = true)]
+    /// Un texte que le nom de l'élément contient, non vide.
+    #[arg(long, allow_hyphen_values = true, value_parser = texte_non_vide)]
     contient: Option<String>,
     /// Le type de l'élément.
     #[arg(long = "type", value_name = "TYPE")]
@@ -335,11 +347,11 @@ struct ArgsSelecteur {
     /// La classe de l'élément.
     #[arg(long, allow_hyphen_values = true)]
     classe: Option<String>,
-    /// Le nom d'un ancêtre de l'élément.
-    #[arg(long, allow_hyphen_values = true)]
+    /// Le nom d'un ancêtre de l'élément, non vide.
+    #[arg(long, allow_hyphen_values = true, value_parser = texte_non_vide)]
     dans: Option<String>,
-    /// Le rang de l'élément parmi ceux qui répondent.
-    #[arg(long)]
+    /// Le rang de l'élément parmi ceux qui répondent, à partir de 1.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     rang: Option<u32>,
 }
 
@@ -358,7 +370,7 @@ impl ArgsSelecteur {
 }
 
 // L'attente de `focus`, `arbre`, `trouver` et `valeur`, telle que clap la lit : sa borne
-// (décision 11 du plan maître) s'écrit ici seulement.
+// (ADR-0006, « Les bornes ») s'écrit ici seulement.
 #[derive(clap::Args)]
 struct ArgsAttendre {
     /// L'attente, en millisecondes, 30 000 au plus.
@@ -430,8 +442,8 @@ enum Sous {
             value_parser = clap::value_parser!(u32).range(1..=10_000)
         )]
         max: u32,
-        /// Le nom du groupe à montrer.
-        #[arg(long, allow_hyphen_values = true)]
+        /// Le nom du groupe à montrer, non vide.
+        #[arg(long, allow_hyphen_values = true, value_parser = texte_non_vide)]
         dans: Option<String>,
         #[command(flatten)]
         attendre: ArgsAttendre,
@@ -502,13 +514,13 @@ enum Sous {
     Molette {
         #[command(flatten)]
         cible: ArgsCible,
-        /// L'abscisse, dans la fenêtre.
-        #[arg(long)]
+        /// L'abscisse, en pixels physiques depuis le coin haut gauche de la zone cliente.
+        #[arg(long, allow_negative_numbers = true)]
         x: i32,
-        /// L'ordonnée, dans la fenêtre.
-        #[arg(long)]
+        /// L'ordonnée, en pixels physiques depuis le coin haut gauche de la zone cliente.
+        #[arg(long, allow_negative_numbers = true)]
         y: i32,
-        /// Les crans, de -50 à 50, sauf 0.
+        /// Les crans, de -50 à 50, sauf 0 ; positifs vers le haut.
         #[arg(long, allow_negative_numbers = true, value_parser = crans_valides)]
         crans: i32,
     },
@@ -516,11 +528,11 @@ enum Sous {
     Clic {
         #[command(flatten)]
         cible: ArgsCible,
-        /// L'abscisse, dans la fenêtre.
-        #[arg(long)]
+        /// L'abscisse, en pixels physiques depuis le coin haut gauche de la zone cliente.
+        #[arg(long, allow_negative_numbers = true)]
         x: i32,
-        /// L'ordonnée, dans la fenêtre.
-        #[arg(long)]
+        /// L'ordonnée, en pixels physiques depuis le coin haut gauche de la zone cliente.
+        #[arg(long, allow_negative_numbers = true)]
         y: i32,
         /// Un double clic.
         #[arg(long)]
@@ -755,6 +767,7 @@ pub(crate) mod essai {
 mod tests {
     use super::essai::{a, cible};
     use super::*;
+    use std::iter;
 
     #[test]
     fn usage_inconnu_sort_en_64() {
@@ -861,6 +874,10 @@ mod tests {
             ("taille --fenetre x --equivalent 400", true),
             ("taille --fenetre x --equivalent 401", false),
             ("defiler --fenetre x --nom n --a 101", false),
+            ("arbre --fenetre x --max 1", true),
+            ("defiler --fenetre x --nom n --a 0", true),
+            ("defiler --fenetre x --nom n --a 100", true),
+            ("trouver --fenetre x --nom n --rang 1", true),
         ] {
             assert_eq!(analyser(&a(&format!("pilote {s}"))).is_ok(), ok, "{s}");
         }
@@ -1163,5 +1180,142 @@ mod tests {
             );
             assert_eq!(attendre(format!("pilote {s}")), None, "{s}");
         }
+    }
+
+    // `--rang` compte à partir de 1 : clap refuse 0 (ADR-0006, « Le sélecteur »).
+    #[test]
+    fn rang_zero_sort_en_64() {
+        let e = analyser(&a("pilote trouver --fenetre x --nom n --rang 0")).unwrap_err();
+        assert_eq!(
+            (e.code, e.texte.as_str()),
+            (Code::Usage, "valeur refusée : --rang <RANG>")
+        );
+    }
+
+    // Chaque option de texte du sélecteur, de `valeur`, d'`arbre` et de la cible admet une valeur
+    // qui commence par un tiret, et la porte dans la commande analysée.
+    #[test]
+    fn options_de_texte_admettent_un_tiret() {
+        assert_eq!(
+            analyser(&a(
+                "pilote trouver --fenetre x --nom -a --contient -b --id -c --classe -d --dans -e"
+            ))
+            .unwrap(),
+            Commande::Trouver {
+                cible: cible("x"),
+                selecteur: Selecteur {
+                    nom: Some("-a".into()),
+                    contient: Some("-b".into()),
+                    id: Some("-c".into()),
+                    classe: Some("-d".into()),
+                    dans: Some("-e".into()),
+                    ..Default::default()
+                },
+                attendre: None,
+            }
+        );
+        assert!(matches!(
+            analyser(&a("pilote valeur --fenetre x --id i --egale -z")).unwrap(),
+            Commande::Valeur { egale: Some(e), .. } if e == "-z"
+        ));
+        assert!(matches!(
+            analyser(&a("pilote arbre --fenetre x --dans -g")).unwrap(),
+            Commande::Arbre { dans: Some(d), .. } if d == "-g"
+        ));
+        assert!(matches!(
+            analyser(&a("pilote focus --fenetre x --titre -t")).unwrap(),
+            Commande::Focus { cible: Cible { titre: Some(t), .. }, .. } if t == "-t"
+        ));
+    }
+
+    // `--contient` et `--dans` refusent un texte vide à l'analyse (ADR-0006, « Le sélecteur ») :
+    // vide, `--contient` ne filtrerait rien, et `--dans` retiendrait tout ce qui est sous un
+    // ancêtre sans nom, comme le volet de W, quand chacun compte pour un sélecteur non vide ; le
+    // `--dans` d'`arbre`, qui nomme un groupe, de même. `--nom`, `--id` et `--classe` gardent le
+    // texte vide, qui désigne un élément sans nom, sans identifiant ou sans classe.
+    #[test]
+    fn contient_et_dans_refusent_un_texte_vide() {
+        let args = |mots: &[&str]| -> Vec<OsString> {
+            iter::once("pilote")
+                .chain(mots.iter().copied())
+                .map(OsString::from)
+                .collect()
+        };
+        for (mots, attendu) in [
+            (
+                ["invoquer", "--fenetre", "x", "--contient", ""],
+                "valeur refusée : --contient <CONTIENT>",
+            ),
+            (
+                ["invoquer", "--fenetre", "x", "--dans", ""],
+                "valeur refusée : --dans <DANS>",
+            ),
+            (
+                ["arbre", "--fenetre", "x", "--dans", ""],
+                "valeur refusée : --dans <DANS>",
+            ),
+        ] {
+            let e = analyser(&args(&mots)).unwrap_err();
+            assert_eq!(
+                (e.code, e.texte.as_str()),
+                (Code::Usage, attendu),
+                "{mots:?}"
+            );
+        }
+        assert_eq!(
+            analyser(&args(&[
+                "trouver",
+                "--fenetre",
+                "x",
+                "--nom",
+                "",
+                "--id",
+                "",
+                "--classe",
+                ""
+            ]))
+            .unwrap(),
+            Commande::Trouver {
+                cible: cible("x"),
+                selecteur: Selecteur {
+                    nom: Some(String::new()),
+                    id: Some(String::new()),
+                    classe: Some(String::new()),
+                    ..Default::default()
+                },
+                attendre: None,
+            }
+        );
+    }
+
+    // `--x` et `--y` admettent un nombre négatif à l'analyse (ADR-0006, « Les bornes ») : un point
+    // hors de la zone cliente n'est pas un usage faux, et se juge avec la fenêtre.
+    #[test]
+    fn clic_accepte_un_point_negatif() {
+        assert!(matches!(
+            analyser(&a("pilote clic --fenetre x --x -5 --y -3")).unwrap(),
+            Commande::Clic { x: -5, y: -3, .. }
+        ));
+        assert!(matches!(
+            analyser(&a("pilote molette --fenetre x --x -1 --y -2 --crans 1")).unwrap(),
+            Commande::Molette {
+                x: -1,
+                y: -2,
+                crans: 1,
+                ..
+            }
+        ));
+    }
+
+    // L'aide de `molette` dit le sens des crans.
+    #[test]
+    fn aide_des_crans_dit_le_sens() {
+        let aide = analyser(&a("pilote molette --help")).unwrap_err();
+        assert_eq!(aide.code, Code::Fait);
+        assert!(
+            aide.texte.contains("positifs vers le haut"),
+            "{}",
+            aide.texte
+        );
     }
 }
