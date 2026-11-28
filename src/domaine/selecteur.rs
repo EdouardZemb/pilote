@@ -95,10 +95,10 @@ pub fn candidats(arbre: &[ElementLu], sel: &Selecteur) -> Vec<usize> {
 
 /// Un seul élément : aucun (2), plusieurs sans --rang (2), le rang au-delà (2).
 ///
-/// Sans candidat, « aucun élément ne répond au sélecteur », avec `--rang` ou sans ; avec
-/// `--rang <r>`, le r-ième candidat, compté à partir de 1, ou « aucun élément au rang <r> : <n>
-/// candidats » ; sans `--rang`, l'unique candidat, ou « plusieurs éléments répondent au sélecteur :
-/// <n> ; --rang départage ».
+/// Sans candidat, « aucun élément ne répond au sélecteur », avec `--rang` ou sans : rien ne
+/// répond, et le rang n'y est pour rien. Avec `--rang <r>`, le r-ième candidat, compté à partir de
+/// 1, ou « aucun élément au rang <r> : <n> candidats » ; sans `--rang`, l'unique candidat, ou
+/// « plusieurs éléments répondent au sélecteur : <n> ; --rang départage ».
 pub fn choisir_un(arbre: &[ElementLu], sel: &Selecteur) -> Result<usize, Arret> {
     let candidats = candidats(arbre, sel);
     let n = candidats.len();
@@ -156,6 +156,7 @@ mod tests {
     use crate::domaine::element::DOCUMENT;
     use crate::domaine::element::FENETRE;
     use crate::domaine::element::GROUPE;
+    use crate::domaine::element::VOLET;
     use crate::domaine::element::dans_de;
     use crate::domaine::element::essai::arbre_d_essai;
     use crate::domaine::element::essai::e;
@@ -266,9 +267,10 @@ mod tests {
             candidats(&a, &sel("--dans Essai")),
             (2..=18).collect::<Vec<_>>()
         );
-        // 19, 20 : un dialogue dans W ; un ancêtre Window ne compte pas.
+        // Un dialogue dans W, avec un bouton ; un ancêtre Window ne compte pas.
+        let dialogue = a.len();
         a.push(e(Some(2), FENETRE, "Dialogue"));
-        a.push(e(Some(19), 50_000, "Fermer"));
+        a.push(e(Some(dialogue), 50_000, "Fermer"));
         assert!(candidats(&a, &sel("--dans Dialogue")).is_empty());
     }
     #[test]
@@ -306,8 +308,9 @@ mod tests {
     fn sous_arbres_les_plus_exterieurs() {
         let mut a = arbre_d_essai();
         assert_eq!(sous_arbres(&a, "Options"), vec![13]);
+        let dialogue = a.len();
         a.push(e(Some(2), FENETRE, "Dialogue"));
-        a.push(e(Some(19), 50_000, "Fermer"));
+        a.push(e(Some(dialogue), 50_000, "Fermer"));
         assert!(sous_arbres(&a, "Dialogue").is_empty());
     }
     #[test]
@@ -406,6 +409,11 @@ mod tests {
     #[test]
     fn dans_lu_sur_une_ligne_designe_l_element() {
         let mut a = arbre_d_essai();
+        assert_eq!(
+            a.len(),
+            19,
+            "arbre_d_essai a changé : renuméroter les éléments ajoutés ici"
+        );
         a.push(e(Some(2), FENETRE, "Dialogue")); // 19
         a.push(e(Some(19), 50_000, "Fermer")); // 20
         a.push(e(Some(0), BARRE_DE_TITRE, "Barre")); // 21
@@ -447,5 +455,87 @@ mod tests {
                 (28, "Mise\u{a0}en page"),
             ]
         );
+    }
+
+    // `--nom` et `--id` comparent en égalité : ni une partie stricte du nom ou de l'identifiant, ni
+    // un texte qui le contient, ne désignent l'élément. C'est ce qui sépare `--nom` de `--contient`.
+    #[test]
+    fn nom_et_id_en_egalite_et_non_en_sous_chaine() {
+        let mut a = arbre_d_essai();
+        a[4].nom = "Nom complet".into();
+        assert_eq!(candidats(&a, &sel("--contient Nom")), vec![4]); // le témoin
+        assert!(candidats(&a, &sel("--nom Nom")).is_empty());
+        assert!(candidats(&a, &sel("--nom complet")).is_empty());
+        let plus_long = Selecteur {
+            nom: Some("Nom complet bis".into()),
+            ..Default::default()
+        };
+        assert!(candidats(&a, &plus_long).is_empty());
+        assert!(candidats(&a, &sel("--id cham")).is_empty());
+        assert!(candidats(&a, &sel("--id hamp")).is_empty());
+        assert!(candidats(&a, &sel("--id champs")).is_empty());
+    }
+
+    // Chacune des six options, seule, rend le sélecteur non vide ; `--rang` seul ne le fait pas
+    // (`selecteur_vide_et_type_inconnu`).
+    #[test]
+    fn chaque_option_seule_rend_le_selecteur_non_vide() {
+        for options in [
+            "--nom n",
+            "--contient c",
+            "--type Button",
+            "--id i",
+            "--classe k",
+            "--dans d",
+        ] {
+            assert_eq!(
+                analyser_le_selecteur(&sel(options), true),
+                Ok(()),
+                "{options}"
+            );
+        }
+    }
+
+    // Sans candidat, le rang n'y est pour rien : rien ne répond, et le message le dit, non « aucun
+    // élément au rang <r> : 0 candidats ».
+    #[test]
+    fn rang_sans_candidat_dit_qu_aucun_element_ne_repond() {
+        assert_eq!(
+            choisir_un(&arbre_d_essai(), &sel("--nom Rien --rang 2")),
+            Err(Arret::Introuvable(
+                "aucun élément ne répond au sélecteur".into()
+            ))
+        );
+    }
+
+    // Deux groupes frères de même nom sont deux racines de `arbre --dans`, en ordre de document ; un
+    // groupe de ce nom emboîté dans le second se montre dans le sous-arbre de celui-ci.
+    #[test]
+    fn sous_arbres_freres_en_ordre_de_document() {
+        let mut a = arbre_d_essai();
+        let premier = a.len();
+        a.push(e(Some(2), GROUPE, "Réglages"));
+        a.push(e(Some(premier), 50_000, "Appliquer"));
+        let second = a.len();
+        a.push(e(Some(2), GROUPE, "Réglages"));
+        let emboite = a.len();
+        a.push(e(Some(second), GROUPE, "Réglages"));
+        a.push(e(Some(emboite), 50_000, "Annuler"));
+        assert_eq!(sous_arbres(&a, "Réglages"), vec![premier, second]);
+    }
+
+    // La racine ne compte jamais pour `--dans`, `arbre --dans` ni le champ `dans=`, par sa place et
+    // non par son type : l'automatisation peut typer `Pane` une fenêtre de premier niveau, et son
+    // titre désignerait sinon tout l'arbre.
+    #[test]
+    fn racine_volet_ne_compte_pas_pour_dans() {
+        let mut a = arbre_d_essai();
+        a[0].genre = VOLET;
+        a[0].nom = "Racine".into();
+        assert!(candidats(&a, &sel("--dans Racine")).is_empty());
+        assert!(sous_arbres(&a, "Racine").is_empty());
+        for i in candidats(&a, &Selecteur::default()) {
+            assert_ne!(dans_de(&a, i), Some("Racine"), "{i}");
+        }
     }
 }

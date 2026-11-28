@@ -2,7 +2,7 @@
 
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0004](0004-interface-sortie-codes-et-selecteur.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 7, 8, 11 et 12, et ce que la décision 5 dit des candidates ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 4, 6 et 7, et, pour la frappe par la disposition du clavier, 2 et 9
-- **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1 ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
+- **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
 
 ## Contexte
 
@@ -197,6 +197,12 @@ n'a pas reçu sa ligne ».
   tous deux, et les éléments d'un dialogue que W possède ne se désignent pas par le nom du
   dialogue. Le champ `dans=` nomme le plus proche ancêtre nommé de type `Group`, ou, à défaut, le
   plus proche ancêtre nommé hors la fenêtre et le document.
+- `--contient` et `--dans`, celui du sélecteur comme celui d'`arbre`, refusent un texte vide, en 64
+  à l'analyse (« valeur refusée : --contient <CONTIENT> », « valeur refusée : --dans <DANS> ») :
+  vide, `--contient` ne filtrerait rien et `--dans` retiendrait tout ce qui est sous un ancêtre sans
+  nom, que le champ `dans=` ne nomme jamais, quand chacun compte pour un sélecteur non vide ;
+  `--nom`, `--id` et `--classe` admettent le texte vide, qui désigne un élément sans nom, sans
+  identifiant ou sans classe.
 - `--rang` compte à partir de 1, jusqu'à `u32::MAX` : `clap` refuse 0 (64, « valeur refusée :
   --rang <RANG> »).
 - Un seul élément doit répondre : aucun sort en 2, « aucun élément ne répond au sélecteur » ;
@@ -341,6 +347,11 @@ exécution.
   égard à la casse ASCII, et un nom inconnu sort en 64 ; `focaliser`, `invoquer`, `choisir`,
   `defiler` et `valeur` refusent le sélecteur vide, en 64 ; `--rang` va de 1 à `u32::MAX`, borné
   par `clap` ; `focus` refuse `--rang`, en 64 (« Le sélecteur »).
+- `--contient` et `--dans`, celui du sélecteur comme celui d'`arbre`, refusent un texte vide, en
+  64 à l'analyse : vide, chacun compterait pour un sélecteur non vide sans rien désigner, et
+  `invoquer --contient "" --rang 1` agirait sur le premier élément de W ; `--nom`, `--id` et
+  `--classe` gardent le texte vide, qui désigne un élément sans nom, sans identifiant ou sans classe
+  (« Le sélecteur »).
 - `--x` et `--y` admettent un nombre négatif à l'analyse, et sont des pixels physiques depuis le
   coin haut gauche de la zone cliente ; un `--crans` positif tourne vers le haut (« Les bornes »).
 
@@ -367,24 +378,34 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
 - **Les candidats et la comparaison des options du sélecteur** (« Le sélecteur ») :
   `src/domaine/selecteur.rs`, `candidats_excluent_la_racine_et_les_ecartes`,
   `nom_compte_les_insecables_pour_des_espaces`, `contient_et_dans_comparent_apres_normalisation`,
-  `nom_est_sensible_a_la_casse_et_contient_une_sous_chaine`, `type_sans_egard_a_la_casse` et
-  `id_et_classe_exacts` : ni W ni un élément écarté ne sont candidats ; U+00A0, U+202F et U+2007
-  valent une espace et une lettre décomposée sa forme NFC, du côté de l'élément comme de l'option,
-  pour `--nom`, `--contient` et `--dans` ; la casse compte ; `--type` ne la compte pas ; `--id` et
-  `--classe` comparent tels quels.
+  `nom_est_sensible_a_la_casse_et_contient_une_sous_chaine`, `type_sans_egard_a_la_casse`,
+  `id_et_classe_exacts` et `nom_et_id_en_egalite_et_non_en_sous_chaine` : ni W ni un élément écarté
+  ne sont candidats ; U+00A0, U+202F et U+2007 valent une espace et une lettre décomposée sa forme
+  NFC, du côté de l'élément comme de l'option, pour `--nom`, `--contient` et `--dans` ; la casse
+  compte ; `--type` ne la compte pas ; `--id` et `--classe` comparent tels quels ; ni une partie
+  stricte d'un nom ou d'un identifiant, ni un texte plus long, ne répondent à `--nom` ou à `--id`.
+- **`--contient` et `--dans` non vides** (« Le sélecteur ») : `src/domaine/cli.rs`,
+  `contient_et_dans_refusent_un_texte_vide` : `--contient ""` et `--dans ""`, du sélecteur comme
+  d'`arbre`, sortent en 64, « valeur refusée : --contient <CONTIENT> » et « valeur refusée : --dans
+  <DANS> » ; `--nom ""`, `--id ""` et `--classe ""` passent, avec leur texte vide.
 - **`--dans` et les sous-arbres de `arbre --dans`** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
   `dans_garde_tout_ancetre_hors_fenetre_et_document`, `sous_arbres_les_plus_exterieurs`,
-  `sous_arbres_ignorent_les_ecartes` et `dans_lu_sur_une_ligne_designe_l_element` : deux groupes
+  `sous_arbres_ignorent_les_ecartes`, `sous_arbres_freres_en_ordre_de_document`,
+  `racine_volet_ne_compte_pas_pour_dans` et `dans_lu_sur_une_ligne_designe_l_element` : deux groupes
   emboîtés de même nom comptent tous deux ; ni W, ni un `Document`, ni un dialogue `Window` ne
-  comptent, et le volet de W, témoin, compte ; une racine de sous-arbre est la plus extérieure,
-  jamais un élément écarté ; le champ `dans=` et `--dans` comptent les mêmes ancêtres, si bien
-  qu'un candidat dont la ligne dit `dans=X` répond à `--dans X`.
+  comptent, et le volet de W, témoin, compte ; la racine ne compte pas, même typée `Pane` ; une
+  racine de sous-arbre est la plus extérieure, jamais un élément écarté, et deux groupes frères de
+  même nom en sont deux, en ordre de document ; le champ `dans=` et `--dans` comptent les mêmes
+  ancêtres, si bien qu'un candidat dont la ligne dit `dans=X` répond à `--dans X`.
 - **Un seul élément, sinon 2** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
-  `choisir_un_refuse_l_ambiguite_et_le_rang_au_dela` : l'unique candidat sans `--rang`, le
-  r-ième avec lui, et les trois messages du code 2, mot pour mot.
+  `choisir_un_refuse_l_ambiguite_et_le_rang_au_dela` et
+  `rang_sans_candidat_dit_qu_aucun_element_ne_repond` : l'unique candidat sans `--rang`, le r-ième
+  avec lui, et les trois messages du code 2, mot pour mot ; sans candidat, « aucun élément ne
+  répond au sélecteur », avec `--rang` comme sans.
 - **Le sélecteur vide et le type inconnu** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
-  `selecteur_vide_et_type_inconnu` et `type_inconnu_echappe` : 64 et leurs messages, le type tapé
-  échappé ; `--rang` seul est un sélecteur vide.
+  `selecteur_vide_et_type_inconnu`, `type_inconnu_echappe` et
+  `chaque_option_seule_rend_le_selecteur_non_vide` : 64 et leurs messages, le type tapé échappé ;
+  `--rang` seul est un sélecteur vide, et chacune des six autres options, seule, ne l'est pas.
 - **`--rang` à partir de 1** (« Le sélecteur ») : `src/domaine/cli.rs`, `rang_zero_sort_en_64` et
   `bornes_des_options` : 0 sort en 64, « valeur refusée : --rang <RANG> », 1 passe.
 - **Les bornes, les nombres négatifs et les valeurs à tiret** (« Les bornes ») :

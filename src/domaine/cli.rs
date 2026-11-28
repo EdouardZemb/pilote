@@ -274,6 +274,17 @@ fn fenetre_valide(texte: &str) -> Result<String, String> {
     }
 }
 
+/// Le texte de `--contient` et de `--dans` : non vide (ADR-0006, « Le sélecteur »). Vide,
+/// `--contient` ne filtrerait rien, et `--dans` retiendrait tout ce qui est sous un ancêtre sans
+/// nom, que le champ `dans=` ne nomme jamais, quand chacun compte pour un sélecteur non vide.
+fn texte_non_vide(texte: &str) -> Result<String, String> {
+    if texte.is_empty() {
+        Err("un texte non vide".to_string())
+    } else {
+        Ok(texte.to_string())
+    }
+}
+
 /// Les crans de `--crans` : de -50 à 50, sauf 0.
 fn crans_valides(texte: &str) -> Result<i32, String> {
     let crans: i32 = texte.parse().map_err(|_| "un nombre entier".to_string())?;
@@ -324,8 +335,8 @@ struct ArgsSelecteur {
     /// Le nom de l'élément.
     #[arg(long, allow_hyphen_values = true)]
     nom: Option<String>,
-    /// Un texte que le nom de l'élément contient.
-    #[arg(long, allow_hyphen_values = true)]
+    /// Un texte que le nom de l'élément contient, non vide.
+    #[arg(long, allow_hyphen_values = true, value_parser = texte_non_vide)]
     contient: Option<String>,
     /// Le type de l'élément.
     #[arg(long = "type", value_name = "TYPE")]
@@ -336,8 +347,8 @@ struct ArgsSelecteur {
     /// La classe de l'élément.
     #[arg(long, allow_hyphen_values = true)]
     classe: Option<String>,
-    /// Le nom d'un ancêtre de l'élément.
-    #[arg(long, allow_hyphen_values = true)]
+    /// Le nom d'un ancêtre de l'élément, non vide.
+    #[arg(long, allow_hyphen_values = true, value_parser = texte_non_vide)]
     dans: Option<String>,
     /// Le rang de l'élément parmi ceux qui répondent, à partir de 1.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
@@ -431,8 +442,8 @@ enum Sous {
             value_parser = clap::value_parser!(u32).range(1..=10_000)
         )]
         max: u32,
-        /// Le nom du groupe à montrer.
-        #[arg(long, allow_hyphen_values = true)]
+        /// Le nom du groupe à montrer, non vide.
+        #[arg(long, allow_hyphen_values = true, value_parser = texte_non_vide)]
         dans: Option<String>,
         #[command(flatten)]
         attendre: ArgsAttendre,
@@ -756,6 +767,7 @@ pub(crate) mod essai {
 mod tests {
     use super::essai::{a, cible};
     use super::*;
+    use std::iter;
 
     #[test]
     fn usage_inconnu_sort_en_64() {
@@ -1214,6 +1226,66 @@ mod tests {
             analyser(&a("pilote focus --fenetre x --titre -t")).unwrap(),
             Commande::Focus { cible: Cible { titre: Some(t), .. }, .. } if t == "-t"
         ));
+    }
+
+    // `--contient` et `--dans` refusent un texte vide à l'analyse (ADR-0006, « Le sélecteur ») :
+    // vide, `--contient` ne filtrerait rien, et `--dans` retiendrait tout ce qui est sous un
+    // ancêtre sans nom, comme le volet de W, quand chacun compte pour un sélecteur non vide ; le
+    // `--dans` d'`arbre`, qui nomme un groupe, de même. `--nom`, `--id` et `--classe` gardent le
+    // texte vide, qui désigne un élément sans nom, sans identifiant ou sans classe.
+    #[test]
+    fn contient_et_dans_refusent_un_texte_vide() {
+        let args = |mots: &[&str]| -> Vec<OsString> {
+            iter::once("pilote")
+                .chain(mots.iter().copied())
+                .map(OsString::from)
+                .collect()
+        };
+        for (mots, attendu) in [
+            (
+                ["invoquer", "--fenetre", "x", "--contient", ""],
+                "valeur refusée : --contient <CONTIENT>",
+            ),
+            (
+                ["invoquer", "--fenetre", "x", "--dans", ""],
+                "valeur refusée : --dans <DANS>",
+            ),
+            (
+                ["arbre", "--fenetre", "x", "--dans", ""],
+                "valeur refusée : --dans <DANS>",
+            ),
+        ] {
+            let e = analyser(&args(&mots)).unwrap_err();
+            assert_eq!(
+                (e.code, e.texte.as_str()),
+                (Code::Usage, attendu),
+                "{mots:?}"
+            );
+        }
+        assert_eq!(
+            analyser(&args(&[
+                "trouver",
+                "--fenetre",
+                "x",
+                "--nom",
+                "",
+                "--id",
+                "",
+                "--classe",
+                ""
+            ]))
+            .unwrap(),
+            Commande::Trouver {
+                cible: cible("x"),
+                selecteur: Selecteur {
+                    nom: Some(String::new()),
+                    id: Some(String::new()),
+                    classe: Some(String::new()),
+                    ..Default::default()
+                },
+                attendre: None,
+            }
+        );
     }
 
     // `--x` et `--y` admettent un nombre négatif à l'analyse (ADR-0006, « Les bornes ») : un point
