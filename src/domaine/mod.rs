@@ -19,6 +19,7 @@ pub mod gestes;
 pub mod journal;
 pub mod processus;
 pub mod refus;
+pub mod selecteur;
 pub mod sortie;
 pub mod texte;
 pub mod touches;

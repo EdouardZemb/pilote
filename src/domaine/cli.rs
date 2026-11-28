@@ -339,8 +339,8 @@ struct ArgsSelecteur {
     /// Le nom d'un ancêtre de l'élément.
     #[arg(long, allow_hyphen_values = true)]
     dans: Option<String>,
-    /// Le rang de l'élément parmi ceux qui répondent.
-    #[arg(long)]
+    /// Le rang de l'élément parmi ceux qui répondent, à partir de 1.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     rang: Option<u32>,
 }
 
@@ -503,13 +503,13 @@ enum Sous {
     Molette {
         #[command(flatten)]
         cible: ArgsCible,
-        /// L'abscisse, dans la fenêtre.
-        #[arg(long)]
+        /// L'abscisse, en pixels physiques depuis le coin haut gauche de la zone cliente.
+        #[arg(long, allow_negative_numbers = true)]
         x: i32,
-        /// L'ordonnée, dans la fenêtre.
-        #[arg(long)]
+        /// L'ordonnée, en pixels physiques depuis le coin haut gauche de la zone cliente.
+        #[arg(long, allow_negative_numbers = true)]
         y: i32,
-        /// Les crans, de -50 à 50, sauf 0.
+        /// Les crans, de -50 à 50, sauf 0 ; positifs vers le haut.
         #[arg(long, allow_negative_numbers = true, value_parser = crans_valides)]
         crans: i32,
     },
@@ -517,11 +517,11 @@ enum Sous {
     Clic {
         #[command(flatten)]
         cible: ArgsCible,
-        /// L'abscisse, dans la fenêtre.
-        #[arg(long)]
+        /// L'abscisse, en pixels physiques depuis le coin haut gauche de la zone cliente.
+        #[arg(long, allow_negative_numbers = true)]
         x: i32,
-        /// L'ordonnée, dans la fenêtre.
-        #[arg(long)]
+        /// L'ordonnée, en pixels physiques depuis le coin haut gauche de la zone cliente.
+        #[arg(long, allow_negative_numbers = true)]
         y: i32,
         /// Un double clic.
         #[arg(long)]
@@ -862,6 +862,10 @@ mod tests {
             ("taille --fenetre x --equivalent 400", true),
             ("taille --fenetre x --equivalent 401", false),
             ("defiler --fenetre x --nom n --a 101", false),
+            ("arbre --fenetre x --max 1", true),
+            ("defiler --fenetre x --nom n --a 0", true),
+            ("defiler --fenetre x --nom n --a 100", true),
+            ("trouver --fenetre x --nom n --rang 1", true),
         ] {
             assert_eq!(analyser(&a(&format!("pilote {s}"))).is_ok(), ok, "{s}");
         }
@@ -1164,5 +1168,82 @@ mod tests {
             );
             assert_eq!(attendre(format!("pilote {s}")), None, "{s}");
         }
+    }
+
+    // `--rang` compte à partir de 1 : clap refuse 0 (ADR-0006, « Le sélecteur »).
+    #[test]
+    fn rang_zero_sort_en_64() {
+        let e = analyser(&a("pilote trouver --fenetre x --nom n --rang 0")).unwrap_err();
+        assert_eq!(
+            (e.code, e.texte.as_str()),
+            (Code::Usage, "valeur refusée : --rang <RANG>")
+        );
+    }
+
+    // Chaque option de texte du sélecteur, de `valeur`, d'`arbre` et de la cible admet une valeur
+    // qui commence par un tiret, et la porte dans la commande analysée.
+    #[test]
+    fn options_de_texte_admettent_un_tiret() {
+        assert_eq!(
+            analyser(&a(
+                "pilote trouver --fenetre x --nom -a --contient -b --id -c --classe -d --dans -e"
+            ))
+            .unwrap(),
+            Commande::Trouver {
+                cible: cible("x"),
+                selecteur: Selecteur {
+                    nom: Some("-a".into()),
+                    contient: Some("-b".into()),
+                    id: Some("-c".into()),
+                    classe: Some("-d".into()),
+                    dans: Some("-e".into()),
+                    ..Default::default()
+                },
+                attendre: None,
+            }
+        );
+        assert!(matches!(
+            analyser(&a("pilote valeur --fenetre x --id i --egale -z")).unwrap(),
+            Commande::Valeur { egale: Some(e), .. } if e == "-z"
+        ));
+        assert!(matches!(
+            analyser(&a("pilote arbre --fenetre x --dans -g")).unwrap(),
+            Commande::Arbre { dans: Some(d), .. } if d == "-g"
+        ));
+        assert!(matches!(
+            analyser(&a("pilote focus --fenetre x --titre -t")).unwrap(),
+            Commande::Focus { cible: Cible { titre: Some(t), .. }, .. } if t == "-t"
+        ));
+    }
+
+    // `--x` et `--y` admettent un nombre négatif à l'analyse (ADR-0006, « Les bornes ») : un point
+    // hors de la zone cliente n'est pas un usage faux, et se juge avec la fenêtre.
+    #[test]
+    fn clic_accepte_un_point_negatif() {
+        assert!(matches!(
+            analyser(&a("pilote clic --fenetre x --x -5 --y -3")).unwrap(),
+            Commande::Clic { x: -5, y: -3, .. }
+        ));
+        assert!(matches!(
+            analyser(&a("pilote molette --fenetre x --x -1 --y -2 --crans 1")).unwrap(),
+            Commande::Molette {
+                x: -1,
+                y: -2,
+                crans: 1,
+                ..
+            }
+        ));
+    }
+
+    // L'aide de `molette` dit le sens des crans.
+    #[test]
+    fn aide_des_crans_dit_le_sens() {
+        let aide = analyser(&a("pilote molette --help")).unwrap_err();
+        assert_eq!(aide.code, Code::Fait);
+        assert!(
+            aide.texte.contains("positifs vers le haut"),
+            "{}",
+            aide.texte
+        );
     }
 }
