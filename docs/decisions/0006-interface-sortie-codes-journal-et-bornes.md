@@ -373,10 +373,12 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   pour `--nom`, `--contient` et `--dans` ; la casse compte ; `--type` ne la compte pas ; `--id` et
   `--classe` comparent tels quels.
 - **`--dans` et les sous-arbres de `arbre --dans`** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
-  `dans_garde_tout_ancetre_hors_fenetre_et_document`, `sous_arbres_les_plus_exterieurs` et
-  `sous_arbres_ignorent_les_ecartes` : deux groupes emboîtés de même nom comptent tous deux ; ni
-  W, ni un `Document`, ni un dialogue `Window` ne comptent, et le volet de W, témoin, compte ; une
-  racine de sous-arbre est la plus extérieure, jamais un élément écarté.
+  `dans_garde_tout_ancetre_hors_fenetre_et_document`, `sous_arbres_les_plus_exterieurs`,
+  `sous_arbres_ignorent_les_ecartes` et `dans_lu_sur_une_ligne_designe_l_element` : deux groupes
+  emboîtés de même nom comptent tous deux ; ni W, ni un `Document`, ni un dialogue `Window` ne
+  comptent, et le volet de W, témoin, compte ; une racine de sous-arbre est la plus extérieure,
+  jamais un élément écarté ; le champ `dans=` et `--dans` comptent les mêmes ancêtres, si bien
+  qu'un candidat dont la ligne dit `dans=X` répond à `--dans X`.
 - **Un seul élément, sinon 2** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
   `choisir_un_refuse_l_ambiguite_et_le_rang_au_dela` : l'unique candidat sans `--rang`, le
   r-ième avec lui, et les trois messages du code 2, mot pour mot.

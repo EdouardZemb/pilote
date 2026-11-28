@@ -10,10 +10,9 @@
 //! vérifie `element::verifier_la_forme`, et chaque fonction traite un élément `hors` comme absent.
 
 use crate::domaine::cli::Selecteur;
-use crate::domaine::element::DOCUMENT;
 use crate::domaine::element::ElementLu;
-use crate::domaine::element::FENETRE;
 use crate::domaine::element::ancetres;
+use crate::domaine::element::compte_pour_dans;
 use crate::domaine::element::type_de_nom;
 use crate::domaine::sortie::Arret;
 use crate::domaine::sortie::echapper;
@@ -60,9 +59,10 @@ pub fn analyser_le_selecteur(sel: &Selecteur, exige: bool) -> Result<(), Arret> 
 /// Vrai si l'élément `i` répond à toutes les options de `sel`, `--rang` mis à part.
 ///
 /// Un élément écarté ne répond jamais. `--dans` veut un ancêtre qui porte ce nom, à toute
-/// profondeur, et qui compte : ni la racine, ni un ancêtre écarté, ni un ancêtre de type `Window`
-/// ou `Document` ne comptent, et deux groupes emboîtés de même nom comptent tous deux. Un `--type`
-/// hors de la table ne répond jamais : `analyser_le_selecteur` l'a refusé avant.
+/// profondeur, et qui compte (`compte_pour_dans`, comme pour le champ `dans=`) : ni la racine, ni
+/// un ancêtre écarté, ni un ancêtre de type `Window` ou `Document` ne comptent, et deux groupes
+/// emboîtés de même nom comptent tous deux. Un `--type` hors de la table ne répond jamais :
+/// `analyser_le_selecteur` l'a refusé avant.
 pub fn repond(arbre: &[ElementLu], i: usize, sel: &Selecteur) -> bool {
     let e = &arbre[i];
     let nom = normaliser(&e.nom);
@@ -138,15 +138,12 @@ pub fn sous_arbres(arbre: &[ElementLu], nom: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Vrai si l'élément `k` compte pour `--dans` et porte `nom`, déjà normalisé : ni la racine, ni un
-/// élément écarté, ni un élément de type `Window` ou `Document` ne comptent.
+/// Vrai si l'élément `k` compte pour `--dans` et porte `nom`, déjà normalisé. Ce qui compte, c'est
+/// `compte_pour_dans`, la règle du champ `dans=` : un élément dont la ligne dit `dans=X` répond
+/// ainsi à `--dans X`.
 fn groupe_nomme(arbre: &[ElementLu], k: usize, nom: &str) -> bool {
     let e = &arbre[k];
-    e.parent.is_some()
-        && !e.hors
-        && e.genre != FENETRE
-        && e.genre != DOCUMENT
-        && normaliser(&e.nom) == nom
+    compte_pour_dans(e) && normaliser(&e.nom) == nom
 }
 
 #[cfg(test)]
@@ -155,7 +152,11 @@ mod tests {
     use crate::domaine::cli::Commande;
     use crate::domaine::cli::analyser;
     use crate::domaine::cli::essai::a;
+    use crate::domaine::element::BARRE_DE_TITRE;
+    use crate::domaine::element::DOCUMENT;
     use crate::domaine::element::FENETRE;
+    use crate::domaine::element::GROUPE;
+    use crate::domaine::element::dans_de;
     use crate::domaine::element::essai::arbre_d_essai;
     use crate::domaine::element::essai::e;
 
@@ -395,5 +396,56 @@ mod tests {
             x.hors = true;
         }
         assert!(sous_arbres(&a, "Options").is_empty());
+    }
+
+    // Une session lit `dans=X` sur une ligne de `trouver`, puis désigne l'élément par `--dans X` :
+    // le champ (`dans_de`) et l'option comptent les mêmes ancêtres, si bien que chaque candidat dont
+    // la ligne porte `dans=X` répond à `--dans X`. L'arbre d'essai gagne, chacun avec un enfant, ce
+    // qui ne compte pas ou compte à la limite : un dialogue `Window`, une barre de titre nommée, un
+    // `Document` imbriqué nommé, un groupe écarté, et un groupe dont le nom porte une insécable.
+    #[test]
+    fn dans_lu_sur_une_ligne_designe_l_element() {
+        let mut a = arbre_d_essai();
+        a.push(e(Some(2), FENETRE, "Dialogue")); // 19
+        a.push(e(Some(19), 50_000, "Fermer")); // 20
+        a.push(e(Some(0), BARRE_DE_TITRE, "Barre")); // 21
+        a.push(e(Some(21), 50_000, "Réduire")); // 22
+        a.push(e(Some(2), DOCUMENT, "Cadre intégré")); // 23
+        a.push(e(Some(23), 50_005, "Lien")); // 24
+        // Un groupe écarté sous « Couleur », son enfant laissé lisible : le cas isole la règle de
+        // l'écart, que `borner` étend sinon au sous-arbre entier.
+        a.push(ElementLu {
+            hors: true,
+            ..e(Some(7), GROUPE, "Écarté")
+        }); // 25
+        a.push(e(Some(25), 50_000, "Pastel")); // 26
+        a.push(e(Some(2), GROUPE, "Mise\u{a0}en page")); // 27
+        a.push(e(Some(27), 50_000, "Marges")); // 28
+        let lignes: Vec<(usize, &str)> = candidats(&a, &Selecteur::default())
+            .into_iter()
+            .filter_map(|i| dans_de(&a, i).map(|n| (i, n)))
+            .collect();
+        for &(i, n) in &lignes {
+            let sel = Selecteur {
+                dans: Some(n.into()),
+                ..Default::default()
+            };
+            assert!(candidats(&a, &sel).contains(&i), "{i} : dans={n:?}");
+        }
+        // Les candidats dont la ligne porte `dans=`, pour que la boucle ne soit pas vide.
+        assert_eq!(
+            lignes,
+            [
+                (8, "Couleur"),
+                (10, "Taille"),
+                (12, "Forme"),
+                (14, "Options"),
+                (15, "Options"),
+                (16, "Options"),
+                (22, "Barre"),
+                (26, "Couleur"),
+                (28, "Mise\u{a0}en page"),
+            ]
+        );
     }
 }

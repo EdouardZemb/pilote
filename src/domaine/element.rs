@@ -217,20 +217,23 @@ pub fn etats(e: &ElementLu) -> Vec<&'static str> {
     sortie
 }
 
+/// Vrai si l'élément `e` compte comme ancêtre pour `dans` (ADR-0006, « Le sélecteur ») : ni la
+/// racine, ni un élément écarté, ni un élément de type `Window` ou `Document` ne comptent. Le champ
+/// `dans=` (`dans_de`) et l'option `--dans` du sélecteur en jugent tous deux par elle : une session
+/// lit `dans=X` sur une ligne de `trouver`, puis désigne l'élément par `--dans X`, et un ancêtre
+/// qui compterait d'un seul côté ferait sortir ce `--dans X` en 2.
+pub fn compte_pour_dans(e: &ElementLu) -> bool {
+    e.parent.is_some() && !e.hors && e.genre != FENETRE && e.genre != DOCUMENT
+}
+
 /// Le groupe qui contient l'élément `i` (ADR-0006, « Le sélecteur ») : le nom du plus proche ancêtre
-/// nommé de type `Group`, sinon celui du plus proche ancêtre nommé ; ni la racine, ni un ancêtre de
-/// type `Window` ou `Document`, ni un ancêtre écarté ne comptent. `None` si aucun ne compte.
+/// nommé de type `Group`, sinon celui du plus proche ancêtre nommé, parmi ceux qui comptent
+/// (`compte_pour_dans`). `None` si aucun ne compte.
 pub fn dans_de(arbre: &[ElementLu], i: usize) -> Option<&str> {
     let nommes: Vec<&ElementLu> = ancetres(arbre, i)
         .into_iter()
         .map(|a| &arbre[a])
-        .filter(|a| {
-            a.parent.is_some()
-                && !a.hors
-                && !a.nom.is_empty()
-                && a.genre != FENETRE
-                && a.genre != DOCUMENT
-        })
+        .filter(|a| compte_pour_dans(a) && !a.nom.is_empty())
         .collect();
     nommes
         .iter()
