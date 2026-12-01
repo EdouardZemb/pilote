@@ -1,4 +1,4 @@
-@docs/modele/methode.md
+@docs/modele/essentiel.md
 
 # pilote
 
@@ -39,7 +39,7 @@ Ne jamais lancer `cargo test -- --ignored` ni `--include-ignored` sur le poste, 
 
 ## Invariants — ne jamais violer
 
-Les invariants communs sont dans `docs/modele/methode.md`. Ceux-ci sont propres au projet.
+Les invariants communs sont dans `docs/modele/essentiel.md`. Ceux-ci sont propres au projet.
 
 1. Rien ne se tape hors de la fenêtre retenue : le premier plan se vérifie avant chaque touche et chaque caractère. Taper dans la mauvaise fenêtre, même une fois, est un échec (ADR-0005).
 2. Une capture ne prend que la fenêtre retenue, jamais l'écran entier, et l'outil n'en garde aucune copie (ADR-0005).
