@@ -241,8 +241,8 @@ mod tests {
         c.pids_enfants = vec![5, 77];
         assert_eq!(fenetre_refusee(&c, &t), Some("SystemSettings".into()));
     }
-    // KeePassXC n'est pas dans la liste de refus : `activer` vers lui reste permis, et seuls
-    // `touche` et `taper` le refusent, par `keepassxc_dans`.
+    // KeePassXC n'est pas dans la liste de refus : `activer` vers lui reste permis, et `touche` et
+    // `taper` y appliquent la règle du champ, par `keepassxc_dans`.
     #[test]
     fn keepassxc_n_est_pas_dans_la_liste_de_refus() {
         let t = [p(10, 0, "KeePassXC.exe", Some(1))];

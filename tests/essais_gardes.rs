@@ -1,6 +1,6 @@
 //! Les essais de bout en bout des gardes, contre l'application d'essai, sur le runner Windows de la
 //! CI : l'activation, le premier plan volé pendant une frappe, la fenêtre retenue parmi plusieurs,
-//! la liste de refus et la règle de KeePassXC sur des copies renommées et sur les vrais Paramètres,
+//! la liste de refus sur des copies renommées et sur les vrais Paramètres,
 //! le verrou des gestes, le journal dans le profil redirigé, la sortie en UTF-8 et la version. Ils
 //! pilotent le bureau, et ne tournent jamais sur le poste (`CLAUDE.md` : la CI seule les lance).
 

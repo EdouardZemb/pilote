@@ -1888,6 +1888,48 @@ mod tests {
         assert_eq!(compte(&b, &AppelFaux::LireArbre(IdFenetre(7))), 1);
     }
 
+    // L'arbre se relit quand la fenêtre au premier plan change entre deux unités : un dialogue que
+    // W possède prend le premier plan après la première.
+    #[test]
+    fn keepassxc_relit_l_arbre_quand_le_premier_plan_change() {
+        let mut b = appli_avec_un_enfant_keepassxc();
+        b.focus = VecDeque::from([focus_libre()]);
+        b.vol = Some((1, pp(2, 100, vec![IdFenetre(1)])));
+        let i = x(&mut b, "taper --fenetre appli-essai --texte ab");
+        assert_eq!(i, Issue::fait(vec![]));
+        assert_eq!(compte(&b, &AppelFaux::LireArbre(IdFenetre(1))), 1);
+        assert_eq!(compte(&b, &AppelFaux::LireArbre(IdFenetre(2))), 1);
+    }
+
+    // Un arbre qui reste vide se sonde 2 s, puis le focus, qui n'est pas dans cet arbre, est
+    // illisible.
+    #[test]
+    fn keepassxc_sonde_l_arbre_vide_2_s() {
+        let mut b = keepassxc(vec![focus_libre()]);
+        b.arbres = VecDeque::from([vide()]);
+        let i = x(&mut b, "touche --fenetre explorer Tab");
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus illisible ; 0 unités sur 1 sont parties")
+        );
+        assert_eq!(ecoule(&b), 2_000);
+        assert_eq!(compte(&b, &AppelFaux::LireArbre(IdFenetre(7))), 21);
+    }
+
+    // Un enfant KeePassXC vu à la retenue garde la règle, même absent de W relue.
+    #[test]
+    fn keepassxc_vu_a_la_retenue_garde_la_regle() {
+        let mut b = appli_avec_un_enfant_keepassxc();
+        b.relecture = Some(vec![f(1, 100, "Appli d'essai")]);
+        b.focus = VecDeque::from([focus_mdp()]);
+        let i = x(&mut b, "taper --fenetre appli-essai --texte a");
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus dans un champ de mot de passe ; 0 unités sur 1 sont parties")
+        );
+        assert!(b.envois().is_empty());
+    }
+
     #[test]
     fn keepassxc_sonde_l_arbre_avant_le_focus() {
         let mut b = keepassxc(vec![focus_libre()]);
@@ -2023,6 +2065,34 @@ mod tests {
             );
             assert!(b.envois().is_empty(), "{focus:?}");
         }
+        // Une fenêtre de P, admise, hors de l'indice 0 : son type `Window` la rend illisible.
+        let mut b = keepassxc(vec![lu(Some(19))]);
+        let mut a = arbre_d_essai();
+        a.push(ElementLu {
+            fenetre: true,
+            pid: 60,
+            ..crate::domaine::element::essai::e(
+                Some(2),
+                crate::domaine::element::FENETRE,
+                "Dialogue",
+            )
+        });
+        b.arbres = VecDeque::from([a]);
+        let i = x(&mut b, "touche --fenetre explorer Tab");
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus illisible ; 0 unités sur 1 sont parties")
+        );
+        // La fenêtre lue elle-même, quel que soit son type.
+        let mut b = keepassxc(vec![lu(Some(0))]);
+        let mut a = arbre_d_essai();
+        a[0].genre = 50_000;
+        b.arbres = VecDeque::from([a]);
+        let i = x(&mut b, "touche --fenetre explorer Tab");
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus illisible ; 0 unités sur 1 sont parties")
+        );
         // L'élément 4, une fenêtre d'un processus 300 que `borner` écarte.
         let mut b = keepassxc(vec![focus_libre()]);
         let mut a = arbre_d_essai();

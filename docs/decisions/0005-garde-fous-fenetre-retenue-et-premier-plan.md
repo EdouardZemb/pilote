@@ -84,8 +84,9 @@ des processus relu : rien de né après la retenue, aucun descendant dont le PID
   plan est W, et ce resserrement ne retire rien.
 - L'instantané des processus prend quelques millisecondes sur le poste : le premier plan se lit
   avant lui et après lui, les deux lectures doivent être égales, chaîne des propriétaires comprise,
-  et c'est la dernière qui se juge. L'envoi qui suit part juste après elle : une fenêtre qui prend
-  le premier plan pendant l'instantané ne reçoit rien.
+  et c'est la dernière qui se juge. L'envoi qui suit part juste après elle, ou après la seule
+  relecture de la garde d'une unité (ci-dessous) : une fenêtre qui prend le premier plan pendant
+  l'instantané ne reçoit rien.
 - **La garde d'une unité.** Juste avant chaque envoi (une combinaison, un caractère, et, aux
   tâches suivantes, un clic, un cran) et chaque appel de l'automatisation qui agit, dans cet ordre :
   (a) le premier plan accepté, comme ci-dessus ; (b) les lectures d'entre-deux, chacune seulement
@@ -196,7 +197,9 @@ le domaine et testé.
   qu'une tabulation déplace se lise avant l'unité suivante : la règle borne ce délai sans le fermer,
   et une application plus lente que lui verrait l'unité suivante jugée sur l'ancien focus. Un focus
   sur un élément né après la lecture de l'arbre refuse, le sens sûr ; un `Document` de Qt
-  focalisable refuse aussi, un refus de trop.
+  focalisable refuse aussi, un refus de trop. L'arbre se borne sur la retenue d'avant
+  l'activation : un enfant KeePassXC qui ne paraît qu'au rejugement y est écarté, si bien qu'un
+  focus dans cet enfant est toujours illisible, le sens sûr, au prix de chaque unité refusée.
 - Ces règles et `IsPassword` s'éprouvent en CI, sur le champ de mot de passe de l'application
   d'essai et sur une copie d'elle nommée `KeePassXC.exe`, jamais sur le vrai coffre (cadrage,
   question 14).
@@ -228,7 +231,8 @@ Pour `activer`, `touche` et `taper`, dans cet ordre, une position un test :
 9. l'activation (1 si Windows refuse le premier plan ou qu'une touche de modification reste
    enfoncée ; 3 si un envoi n'est inséré qu'en partie, après le relâchement tenté) ;
 10. le refus, puis, pour `taper`, le texte de KeePassXC, jugés de nouveau sur W relue, la règle
-    de KeePassXC s'appliquant aussi quand l'enfant n'y paraît qu'alors (1, ou 2 si W a disparu) ; `activer` s'arrête là, et écrit la ligne de W ;
+    de KeePassXC s'appliquant aussi quand l'enfant n'y paraît qu'alors (1, ou 2 si W a disparu) ;
+    `activer` s'arrête là, et écrit la ligne de W ;
 11. les touches de modification, de nouveau (1) ;
 12. tous les lots de la frappe, calculés avant le premier envoi : un caractère refusé n'en laisse
     partir aucun (1) ;
@@ -674,14 +678,18 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `keepassxc_taper_passe_hors_d_un_champ_de_mot_de_passe`,
   `keepassxc_refuse_taper_dans_un_champ_de_mot_de_passe`,
   `keepassxc_juge_aussi_le_marquage_de_l_arbre`, `keepassxc_ouverture_et_arbre_rates_sortent_en_3`,
-  `keepassxc_relit_le_focus_avant_chaque_unite`, `keepassxc_sonde_l_arbre_avant_le_focus`,
+  `keepassxc_relit_le_focus_avant_chaque_unite`,
+  `keepassxc_relit_l_arbre_quand_le_premier_plan_change`,
+  `keepassxc_sonde_l_arbre_avant_le_focus`, `keepassxc_sonde_l_arbre_vide_2_s`,
+  `keepassxc_vu_a_la_retenue_garde_la_regle`,
   `keepassxc_refuse_un_texte_qui_porte_une_tabulation`,
   `keepassxc_touche_dans_un_champ_de_mot_de_passe`, `keepassxc_focus_illisible_refuse`,
   `keepassxc_attend_100_ms_entre_deux_unites`, `keepassxc_enfant_de_w_applique_la_regle`,
   `keepassxc_rejuge_apres_l_activation`, `hors_de_keepassxc_le_focus_ne_se_lit_pas` et
   `activer_vers_keepassxc_est_permis` : hors d'un champ de mot de passe, la frappe part ; dans un
   champ, `taper` refuse et `touche` n'admet que les touches de déplacement nues, chaque unité jugée
-  sur sa combinaison ; le focus se relit avant chaque unité, l'arbre sondé avant lui ; un focus
+  sur sa combinaison ; le focus se relit avant chaque unité, l'arbre sondé avant lui, 2 s au plus,
+  et relu quand la fenêtre au premier plan change ; la règle vue à la retenue tient au rejugement ; un focus
   illisible refuse ; un texte qui porte une tabulation ou une Entrée refuse avant le verrou, et au
   rejugement ; un échec de la réponse, de l'ouverture ou de l'arbre sort en 3 ; la cadence vaut
   100 ms ; hors de KeePassXC, rien de l'automatisation ne se lit.
