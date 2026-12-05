@@ -211,8 +211,8 @@ Les messages que les tests vérifient, mot pour mot :
   valide : elle exige le journal, comme toute commande valide (1 sinon), puis sort en 64, « pas
   encore livrée : <sous-commande> », avec sa ligne au journal. Au terme de la tranche 2, cela ne
   vaudra plus que pour les sous-commandes de la tranche 3, `taille`, `lancer`, `fermer`, `nettoyer`
-  et `annonces` ; les lectures `focus`, `arbre`, `trouver`, `valeur` et `defilables`, et `capture`,
-  sont livrées.
+  et `annonces` ; les lectures `focus`, `arbre`, `trouver`, `valeur` et `defilables` sont livrées, et
+  `capture` aussi.
 - Pour `focus` et `trouver`, le sélecteur se juge à l'analyse (le type inconnu, en 64), et `focus`
   refuse `--rang` d'abord (64) ; pour `valeur`, le sélecteur vide sort aussi en 64 (« Le
   sélecteur »).

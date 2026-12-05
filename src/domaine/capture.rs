@@ -286,26 +286,38 @@ mod tests {
         assert_eq!((r.largeur, r.hauteur, r.rgb.len()), (5, 7, 5 * 7 * 3));
         let a = (3 * 5 + 1) * 3;
         assert_eq!(&r.rgb[a..a + 3], &[255, 0, 0]);
+        assert_eq!(
+            r.zone,
+            Some(Rect {
+                x: 1,
+                y: 2,
+                largeur: 6,
+                hauteur: 4
+            })
+        );
         i.cadre = None;
         let r = rogner(&i).unwrap();
         assert_eq!((r.largeur, r.hauteur, r.rgb.len()), (6, 8, 6 * 8 * 3));
-        // Une fenêtre à gauche de l'écran principal, en coordonnées négatives.
+        // Une fenêtre en haut à gauche de l'écran principal, en coordonnées négatives.
         let mut i = image_d_essai();
         i.fenetre.x = -100;
+        i.fenetre.y = -100;
         i.cadre = Some(Rect {
             x: -99,
-            y: 100,
+            y: -100,
             largeur: 8,
             hauteur: 7,
         });
         i.client = Some(Rect {
             x: -98,
-            y: 102,
+            y: -98,
             largeur: 6,
             hauteur: 4,
         });
         let r = rogner(&i).unwrap();
         assert_eq!((r.largeur, r.hauteur), (8, 7));
+        let a = (3 * 8 + 1) * 3;
+        assert_eq!(&r.rgb[a..a + 3], &[255, 0, 0]);
         assert_eq!(
             r.zone,
             Some(Rect {
