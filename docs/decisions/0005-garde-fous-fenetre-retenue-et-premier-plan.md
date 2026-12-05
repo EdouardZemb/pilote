@@ -3,7 +3,7 @@
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0002](0002-garde-fous-dans-le-code.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 5, 6 et 9 ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 1, 3, 5, 8, 10, 11 et 13
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
-- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant
+- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
 
 ## Contexte
 
@@ -86,6 +86,23 @@ des processus relu : rien de né après la retenue, aucun descendant dont le PID
   avant lui et après lui, les deux lectures doivent être égales, chaîne des propriétaires comprise,
   et c'est la dernière qui se juge. L'envoi qui suit part juste après elle : une fenêtre qui prend
   le premier plan pendant l'instantané ne reçoit rien.
+- **La garde d'une unité.** Juste avant chaque envoi (une combinaison, un caractère, et, aux
+  tâches suivantes, un clic, un cran) et chaque appel de l'automatisation qui agit, dans cet ordre :
+  (a) le premier plan accepté, comme ci-dessus ; (b) les lectures d'entre-deux, chacune seulement
+  si elle a lieu d'être : le niveau d'intégrité de chaque processus autre que P qui tient la
+  fenêtre au premier plan accepté, un dialogue que W possède (ou, pour le pointeur, la fenêtre sous
+  le point), chaque PID une fois par commande (« Le niveau d'intégrité se juge par comparaison ») ;
+  pour le pointeur, le point ; pour KeePassXC, l'arbre et le focus (« KeePassXC ») ; (c) si (b) a lu
+  quoi que ce soit, une seule lecture du premier plan, qui doit égaler la dernière de (a), chaîne
+  des propriétaires comprise (sinon 1, « le premier plan a changé : <k> unités sur <n> sont
+  parties ») ; (d) l'envoi, ou l'appel, juste après elle. Une unité qui n'a rien à lire en (b) garde
+  la seule lecture de (a).
+- **Pourquoi une lecture suffit.** Le même HWND, le même PID et la même chaîne de propriétaires
+  disent que la fenêtre et son processus vivent encore : aucun PID n'a pu être repris, et le
+  jugement porté en (a) sur son instantané tient. Un nouvel instantané séparerait les lectures de
+  (b) de l'envoi de quelques millisecondes ; une lecture du premier plan ne les en sépare que du
+  temps d'un appel. Rien ne s'intercale entre le dernier contrôle et l'envoi, et la fenêtre
+  résiduelle reste celle d'une unité.
 
 ### Ce qu'on lit reste dans la fenêtre retenue
 
@@ -150,16 +167,36 @@ le domaine et testé.
 ### KeePassXC
 
 - **La règle.** `capture` refuse ses fenêtres. Quand P, ou le processus d'une fenêtre enfant de W,
-  est KeePassXC : `taper` refuse si le focus est dans un de ses champs de mot de passe, vérifié avant
-  chaque caractère, et refuse d'emblée un texte qui porte une tabulation ou un saut de ligne ; dans
-  un champ de mot de passe, `touche` n'admet que les touches de déplacement (Tab, Maj+Tab, les
-  flèches, Debut, Fin, PageHaut, PageBas, Echap), le focus vérifié avant chaque touche.
-- **D'ici la tranche 2 du lot 1, le refus est entier.** La garde du champ de mot de passe demande
-  l'automatisation, que la tranche 2 apporte : jusque-là, `touche` et `taper` refusent tout geste
-  quand P, ou le processus d'une fenêtre enfant de W, est KeePassXC (1, « KeePassXC : touche et
-  taper sont refusés dans cette version »). Ce refus se juge avec la liste de refus, juste après la
-  fenêtre retenue et avant le verrou, puis de nouveau après l'activation. `activer` vers KeePassXC
-  reste permis. La tranche 2 rétablit la règle du champ.
+  est KeePassXC, à la retenue ou au rejugement après l'activation : `taper` refuse un texte dont
+  une unité est une tabulation ou une Entrée (1, « KeePassXC : un texte qui porte une tabulation ou
+  un saut de ligne est refusé »), jugé sur les unités (un saut de ligne, un CR LF et un CR seul
+  donnent une Entrée), juste après la fenêtre retenue puis de nouveau au rejugement ; `taper`
+  refuse aussi si le focus est dans un champ de mot de passe (1, « KeePassXC : focus dans un champ
+  de mot de passe ; <k> unités sur <n> sont parties »), et `touche` n'y admet que Tab, Maj+Tab,
+  Haut, Bas, Gauche, Droite, Debut, Fin, PageHaut, PageBas et Echap, nus (1, « KeePassXC : seules
+  les touches de déplacement passent dans un champ de mot de passe ; <k> unités sur <n> sont
+  parties »). `activer` vers KeePassXC reste permis, sans lire le focus.
+- **Le focus avant chaque unité.** Après le calcul des lots, la réponse de W et l'ouverture de
+  l'automatisation ; puis, dans la garde de chaque unité (« Le premier plan accepté »), l'arbre de
+  la fenêtre au premier plan accepté, sondé s'il est vide (2 s au plus), lu à la première unité et
+  chaque fois que cette fenêtre change, puis le focus du système. Le champ de mot de passe se juge
+  sur le marquage du focus lu comme sur celui de l'arbre.
+- **Le focus se juge sur l'arbre lu, non sur son processus.** Un élément de WebView2 peut porter le
+  PID de `msedgewebview2`, un descendant de P, et l'arbre de Chromium, qui ne se bâtit qu'à la
+  première requête, rendrait sinon le document ou la fenêtre hôte pour focus, sans `IsPassword`. Un
+  focus illisible (une erreur), absent, hors de l'arbre lu, sur un élément écarté, sur la fenêtre
+  lue elle-même ou sur un élément de type `Window`, `Pane` ou `Document` refuse (1, « KeePassXC :
+  focus illisible ; <k> unités sur <n> sont parties ») : juste après une activation, le focus du
+  système reste un instant sur la fenêtre hôte avant de passer dans le champ que l'application
+  restaure, et une frappe partie alors arriverait dans ce champ.
+- **Un échec sort en 3, ou en 2.** Une fenêtre qui ne répond pas, une ouverture de l'automatisation
+  ou une lecture de l'arbre ratées sortent comme tout échec de l'automatisation (3, ou 2 pour
+  l'élément disparu), sans compte d'unités, jamais en « focus illisible ».
+- **Les limites.** La cadence vaut 100 ms (`CADENCE_KEEPASSXC`) au lieu de 5, pour que le focus
+  qu'une tabulation déplace se lise avant l'unité suivante : la règle borne ce délai sans le fermer,
+  et une application plus lente que lui verrait l'unité suivante jugée sur l'ancien focus. Un focus
+  sur un élément né après la lecture de l'arbre refuse, le sens sûr ; un `Document` de Qt
+  focalisable refuse aussi, un refus de trop.
 - Ces règles et `IsPassword` s'éprouvent en CI, sur le champ de mot de passe de l'application
   d'essai et sur une copie d'elle nommée `KeePassXC.exe`, jamais sur le vrai coffre (cadrage,
   question 14).
@@ -180,8 +217,8 @@ Pour `activer`, `touche` et `taper`, dans cet ordre, une position un test :
    arguments (1), puis une touche inconnue (64), le texte lu (40 007 octets au plus), décodé, sans
    caractère de contrôle, non vide et borné (64) ;
 2. le journal, qu'exige toute commande valide (1) ;
-3. la fenêtre retenue : refusée (1), absente (2), plusieurs (2) ; puis, pour `touche` et `taper`,
-   la règle de KeePassXC (1) ;
+3. la fenêtre retenue : refusée (1), absente (2), plusieurs (2) ; puis, pour `taper`, si la règle
+   de KeePassXC s'applique, un texte qui porte une tabulation ou une Entrée (1) ;
 4. le verrou des gestes (5 s, puis 1) ;
 5. le poste verrouillé (1) ;
 6. le niveau d'intégrité, plus haut que celui de `pilote` ou illisible (1) ;
@@ -190,12 +227,14 @@ Pour `activer`, `touche` et `taper`, dans cet ordre, une position un test :
    (1) ; `touche barre` et `touche interrogation` n'y sont pas soumis ;
 9. l'activation (1 si Windows refuse le premier plan ou qu'une touche de modification reste
    enfoncée ; 3 si un envoi n'est inséré qu'en partie, après le relâchement tenté) ;
-10. le refus, puis, pour `touche` et `taper`, la règle de KeePassXC, jugés de nouveau sur W relue
-    (1, ou 2 si W a disparu) ; `activer` s'arrête là, et écrit la ligne de W ;
+10. le refus, puis, pour `taper`, le texte de KeePassXC, jugés de nouveau sur W relue, la règle
+    de KeePassXC s'appliquant aussi quand l'enfant n'y paraît qu'alors (1, ou 2 si W a disparu) ; `activer` s'arrête là, et écrit la ligne de W ;
 11. les touches de modification, de nouveau (1) ;
 12. tous les lots de la frappe, calculés avant le premier envoi : un caractère refusé n'en laisse
     partir aucun (1) ;
-13. pour chaque unité : le premier plan accepté (1), l'envoi d'un seul tenant, puis la cadence. Un
+13. pour KeePassXC, la réponse de W et l'ouverture de l'automatisation (3) ; puis, pour chaque
+    unité : sa garde, le premier plan accepté et ses lectures d'entre-deux (1, ou 3 pour un échec
+    de l'automatisation ; « Le premier plan accepté »), l'envoi d'un seul tenant, puis la cadence. Un
     envoi que Windows n'insère pas du tout se juge au premier plan relu : 1, « le premier plan a
     changé », s'il n'est plus accepté, puisque UIPI bloque sans erreur l'envoi vers une fenêtre plus
     élevée qui vient de le prendre ; 3 s'il l'est encore. Un envoi inséré en partie sort en 3, après
@@ -259,7 +298,7 @@ voler le premier plan, entre le dernier contrôle et l'envoi (« Les gestes et l
 **La cadence.** Après chaque unité, `pilote` attend 5 ms (`CADENCE`) avant de vérifier le premier
 plan pour la suivante. Sans elle, des milliers d'événements partiraient en une fraction de seconde,
 resteraient en file, et iraient à une fenêtre qui aurait volé le premier plan après le dernier
-contrôle.
+contrôle. Quand la règle de KeePassXC s'applique, elle vaut 100 ms (« KeePassXC »).
 
 **Un seul geste à la fois** (cadrage, question 16) : un mutex nommé de la session Windows,
 `Local\pilote-gestes`, que prennent les gestes qui tapent, cliquent, activent, défilent, changent
@@ -279,7 +318,10 @@ jetons, et refuse si celui de P dépasse le sien (1, « fenêtre plus élevée q
 des deux ne se lit pas (1, « niveau d'intégrité illisible ») : une fenêtre plus élevée ne recevrait
 pas ses frappes. Sur le poste, le jeton filtré de la session ouvre le jeton d'une cible élevée du
 même compte (sonde en lecture seule du 2026-11-21) : « illisible » n'arrive que pour un autre
-compte.
+compte. Le niveau de P se juge à la position 6. Celui de tout autre processus qui tient la fenêtre
+au premier plan accepté, un dialogue que W possède, se juge de même dans la garde de l'unité
+(« Le premier plan accepté »), chaque PID une fois par commande, avant la première unité qui le
+trouve au premier plan : un dialogue d'un processus plus élevé ne reçoit rien.
 
 **Une touche de modification enfoncée** (Maj, Ctrl, Alt ou Windows, de chaque côté) fait refuser
 (1) : elle s'ajouterait à chaque touche frappée. Elle se lit avant l'activation, puis de nouveau
@@ -505,6 +547,16 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
   ou reste entière s'il ne se lit pas ; une image vide ou toute noire sort en 3 ; le PNG s'écrit
   après ces jugements, à la place d'un fichier existant, et un fichier non écrit sort en 64 (« Les
   captures »).
+- Ce qui se lit avant une unité (le niveau d'un processus pas encore jugé, le point, l'arbre et le
+  focus de KeePassXC) se lit entre le premier plan accepté et une seule relecture du premier plan,
+  qui doit égaler sa dernière lecture, sans nouvel instantané des processus ; l'envoi, ou l'appel,
+  suit cette relecture (« Le premier plan accepté »).
+- Le refus entier de KeePassXC cède à la règle du champ : le focus jugé sur l'arbre lu de la
+  fenêtre au premier plan ; un focus sur la fenêtre lue, un `Window`, un `Pane`, un `Document` ou
+  un élément écarté est illisible ; un texte refusé se juge sur ses unités ; la cadence y vaut
+  100 ms ; un échec de la réponse de W, de l'ouverture ou de l'arbre sort en 3 (« KeePassXC »).
+- Le niveau d'intégrité d'un dialogue que W possède, d'un autre processus que P, se juge avant sa
+  première unité, une fois par commande (« Le niveau d'intégrité se juge par comparaison »).
 
 ## Conséquences
 
@@ -513,7 +565,6 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
   choix d'Edouard ; en CI, `pilote` et l'application d'essai tournent au même niveau.
 - La frappe ne va jamais dans un autre dialogue de P : un dialogue sans propriétaire est une autre
   candidate, qui se vise par `--titre`.
-- D'ici la tranche 2 du lot 1, KeePassXC ne reçoit ni `touche` ni `taper`.
 - Un `taper` coûte de l'ordre de 10 ms par unité : une session le compte dans ses attentes.
 - **Difficile à changer** : rien de technique ; c'est une frontière de sécurité, qui ne s'élargit
   qu'avec l'accord d'Edouard.
@@ -611,6 +662,34 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   s'écrit ; le PNG écrit est RGB, 8 bits, fini ; une écriture ratée sort en 64. Le domaine ne sait
   rien du fichier : l'écrasement d'un fichier existant est celui de la couche Windows, qu'un essai
   de bout en bout de la tranche éprouve.
+- **La garde d'une unité** (« Le premier plan accepté ») : `src/domaine/gestes.rs`,
+  `premier_plan_verifie_avant_chaque_unite`, `premier_plan_juste_avant_chaque_envoi_du_clavier`,
+  `garde_lit_entre_deux_puis_relit_le_premier_plan`,
+  `keepassxc_premier_plan_change_pendant_la_lecture_du_focus` et `premier_plan_juste_avant_par_cas` :
+  chaque envoi suit exactement le premier plan accepté, ou ce triplet, des lectures d'entre-deux
+  sans instantané ni premier plan, et une seule relecture du premier plan ; un premier plan relu
+  différent, même accepté, arrête l'unité ; un arrêt d'une lecture d'entre-deux sort sans
+  relecture ; sans rien à lire, la seule lecture de (a).
+- **KeePassXC, la règle du champ** (« KeePassXC ») : `src/domaine/gestes.rs`,
+  `keepassxc_taper_passe_hors_d_un_champ_de_mot_de_passe`,
+  `keepassxc_refuse_taper_dans_un_champ_de_mot_de_passe`,
+  `keepassxc_juge_aussi_le_marquage_de_l_arbre`, `keepassxc_ouverture_et_arbre_rates_sortent_en_3`,
+  `keepassxc_relit_le_focus_avant_chaque_unite`, `keepassxc_sonde_l_arbre_avant_le_focus`,
+  `keepassxc_refuse_un_texte_qui_porte_une_tabulation`,
+  `keepassxc_touche_dans_un_champ_de_mot_de_passe`, `keepassxc_focus_illisible_refuse`,
+  `keepassxc_attend_100_ms_entre_deux_unites`, `keepassxc_enfant_de_w_applique_la_regle`,
+  `keepassxc_rejuge_apres_l_activation`, `hors_de_keepassxc_le_focus_ne_se_lit_pas` et
+  `activer_vers_keepassxc_est_permis` : hors d'un champ de mot de passe, la frappe part ; dans un
+  champ, `taper` refuse et `touche` n'admet que les touches de déplacement nues, chaque unité jugée
+  sur sa combinaison ; le focus se relit avant chaque unité, l'arbre sondé avant lui ; un focus
+  illisible refuse ; un texte qui porte une tabulation ou une Entrée refuse avant le verrou, et au
+  rejugement ; un échec de la réponse, de l'ouverture ou de l'arbre sort en 3 ; la cadence vaut
+  100 ms ; hors de KeePassXC, rien de l'automatisation ne se lit.
+- **Le niveau d'un dialogue d'un autre processus** (« Le niveau d'intégrité se juge par
+  comparaison ») : `src/domaine/gestes.rs`, `niveau_juge_pour_un_dialogue_d_un_autre_processus` et
+  `garde_lit_entre_deux_puis_relit_le_premier_plan` : un dialogue plus élevé ou illisible refuse en
+  1 avant toute unité ; un dialogue au même niveau se juge une fois pour trois unités, et le niveau
+  de P ne se relit pas.
 
 ## Révision
 

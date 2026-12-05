@@ -4,21 +4,28 @@
 //! contre le trait `Bureau`.
 //!
 //! L'ordre, chaque section citée étant d'ADR-0005 : l'analyse, qui ne lit aucune fenêtre ; le
-//! journal, qu'exige toute commande valide ; la fenêtre retenue, avec la liste de refus et la règle
-//! de KeePassXC (« KeePassXC ») ; le verrou des gestes ; le poste verrouillé (« Le poste
-//! verrouillé ») ; le niveau d'intégrité (« Le niveau d'intégrité se juge par comparaison ») ; les
-//! touches enfoncées ; Verr. Maj, pour `taper --comme-au-clavier` seulement ; l'activation
-//! (« L'activation ») ; le refus et la règle de KeePassXC rejugés sur W relue ; les touches
-//! enfoncées de nouveau ; le calcul de tous les lots ; puis, pour chaque unité, le premier plan
-//! accepté (« Le premier plan accepté »), l'envoi et la cadence (« La cadence »). Un refus d'avant
-//! l'activation n'a rien restauré, rien demandé, rien envoyé.
+//! journal, qu'exige toute commande valide ; la fenêtre retenue, avec la liste de refus, puis, si
+//! la règle de KeePassXC s'applique, le texte qui porte une tabulation ou une Entrée (« KeePassXC ») ;
+//! le verrou des gestes ; le poste verrouillé (« Le poste verrouillé ») ; le niveau d'intégrité de
+//! P (« Le niveau d'intégrité se juge par comparaison ») ; les touches enfoncées ; Verr. Maj, pour
+//! `taper --comme-au-clavier` seulement ; l'activation (« L'activation ») ; le refus et la règle
+//! de KeePassXC rejugés sur W relue ; les touches enfoncées de nouveau ; le calcul de tous les
+//! lots ; pour KeePassXC, la réponse de W et l'ouverture de l'automatisation ; puis, pour chaque
+//! unité, sa garde (`garder_l_unite`, « Le premier plan accepté ») : le premier plan accepté, le
+//! niveau d'un dialogue d'un autre processus, l'arbre et le focus de KeePassXC, une seule relecture
+//! du premier plan ; l'envoi et la cadence (« La cadence »). Un refus d'avant l'activation n'a rien
+//! restauré, rien demandé, rien envoyé.
 
 use crate::domaine::bureau::Bureau;
 use crate::domaine::bureau::Duree;
+use crate::domaine::bureau::ElementLu;
 use crate::domaine::bureau::ErreurSysteme;
+use crate::domaine::bureau::ErreurUia;
 use crate::domaine::bureau::EtatSession;
 use crate::domaine::bureau::EtatVerrou;
 use crate::domaine::bureau::Evenement;
+use crate::domaine::bureau::FocusLu;
+use crate::domaine::bureau::Moment;
 use crate::domaine::bureau::WTS_ACTIF;
 use crate::domaine::bureau::WTS_VERROUILLE;
 use crate::domaine::capture::capturer;
@@ -26,6 +33,9 @@ use crate::domaine::cli::Cible;
 use crate::domaine::cli::Commande;
 use crate::domaine::cli::Source;
 use crate::domaine::cli::analyser;
+use crate::domaine::element::DOCUMENT;
+use crate::domaine::element::FENETRE;
+use crate::domaine::element::VOLET;
 use crate::domaine::fenetre::FenetreLue;
 use crate::domaine::fenetre::IdFenetre;
 use crate::domaine::fenetre::PremierPlan;
@@ -39,8 +49,12 @@ use crate::domaine::fenetre::retenir;
 use crate::domaine::journal::Appel;
 use crate::domaine::journal::ligne;
 use crate::domaine::journal::sous_commande;
+use crate::domaine::lectures::DOCUMENT_VIDE_MAX;
 use crate::domaine::lectures::Lecture;
+use crate::domaine::lectures::admis;
 use crate::domaine::lectures::lire;
+use crate::domaine::lectures::lire_l_arbre;
+use crate::domaine::lectures::ouvrir;
 use crate::domaine::processus::Processus;
 use crate::domaine::processus::sans_exe;
 use crate::domaine::refus::fenetre_refusee;
@@ -60,6 +74,7 @@ use crate::domaine::texte::lot_clavier;
 use crate::domaine::texte::lot_unicode;
 use crate::domaine::texte::unites;
 use crate::domaine::touches::Combinaison;
+use crate::domaine::touches::NomTouche;
 use crate::domaine::touches::analyser_touche;
 use crate::domaine::touches::caractere;
 use crate::domaine::touches::evenement;
@@ -67,6 +82,7 @@ use crate::domaine::touches::lot_combinaison;
 use crate::domaine::touches::lot_touches;
 use crate::domaine::touches::refuser_l_interdite;
 use crate::domaine::touches::vk;
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
@@ -79,6 +95,11 @@ pub const ATTENTE_DU_VERROU: Duree = Duree(5_000);
 /// (ADR-0005, « La cadence ») : sans elle, des milliers d'événements resteraient en file et
 /// partiraient vers une fenêtre qui aurait volé le premier plan après le dernier contrôle.
 pub const CADENCE: Duree = Duree(5);
+
+/// La cadence quand la règle de KeePassXC s'applique (ADR-0005, « KeePassXC ») : le focus qu'une
+/// tabulation déplace se lit avant l'unité suivante. C'est une limite, que la règle borne sans la
+/// fermer.
+pub const CADENCE_KEEPASSXC: Duree = Duree(100);
 
 /// Le pas des sondes de la restauration et du premier plan.
 const PAS_DES_SONDES: Duree = Duree(100);
@@ -99,7 +120,13 @@ const MODIFICATEURS_MAX: Duree = Duree(500);
 const BUREAU_PAR_DEFAUT: &str = "Default";
 
 const JOURNAL_INACCESSIBLE: &str = "journal inaccessible : ouvert dans une autre application ?";
-const KEEPASSXC: &str = "KeePassXC : touche et taper sont refusés dans cette version";
+const TEXTE_REFUSE_PAR_KEEPASSXC: &str =
+    "KeePassXC : un texte qui porte une tabulation ou un saut de ligne est refusé";
+const CHANGE: &str = "le premier plan a changé : ";
+const FOCUS_ILLISIBLE: &str = "KeePassXC : focus illisible ; ";
+const FOCUS_MOT_DE_PASSE: &str = "KeePassXC : focus dans un champ de mot de passe ; ";
+const DEPLACEMENT_SEUL: &str =
+    "KeePassXC : seules les touches de déplacement passent dans un champ de mot de passe ; ";
 const VERROU_OCCUPE: &str = "un autre geste est en cours depuis 5 s";
 const POSTE_VERROUILLE: &str = "poste verrouillé";
 const NIVEAU_PLUS_HAUT: &str = "fenêtre plus élevée que pilote";
@@ -533,7 +560,8 @@ fn geste(
     let (fenetres, tous) = lire_fenetres_et_processus(b)?;
     let r = retenir(cible, &fenetres, &tous)?;
     s.processus = Some(sans_exe(&r.processus.nom).to_string());
-    refuser_keepassxc(frappe.is_some(), &r.fenetre, &tous)?;
+    let mut keepassxc = keepassxc_dans(&r.fenetre, &tous);
+    refuser_le_texte(keepassxc, frappe)?;
     // 4. Le verrou des gestes.
     match b.prendre_verrou(ATTENTE_DU_VERROU).map_err(echec_systeme)? {
         EtatVerrou::Occupe => return Err(Arret::Refus(VERROU_OCCUPE.into())),
@@ -543,8 +571,9 @@ fn geste(
     if poste_verrouille(&b.etat_session()) {
         return Err(Arret::Refus(POSTE_VERROUILLE.into()));
     }
-    // 6. Le niveau d'intégrité.
-    juger_le_niveau(&r, b)?;
+    // 6. Le niveau d'intégrité de P, qui ne se rejuge plus.
+    let mut juges = BTreeSet::new();
+    juger_le_niveau_de(r.processus.pid, &mut juges, b)?;
     // 7. Les touches enfoncées.
     exiger_les_modificateurs_relaches(b)?;
     // 8. Verr. Maj, pour `taper --comme-au-clavier` seulement : allumée ou illisible, refus.
@@ -564,9 +593,12 @@ fn geste(
     }
     // 9. L'activation.
     let pp = activer(&r, s, b)?;
-    // 10. Le refus et la règle de KeePassXC, rejugés sur W relue. `activer` s'arrête là, avec la
-    // ligne de W : rien ne se frappe après lui.
-    let (w, tous) = rejuger(cible, &r, frappe.is_some(), b)?;
+    // 10. Le refus et la règle de KeePassXC, rejugés sur W relue : une restauration montre des
+    // enfants qu'une fenêtre réduite cachait. `activer` s'arrête là, avec la ligne de W : rien ne
+    // se frappe après lui.
+    let (w, tous) = rejuger(cible, &r, b)?;
+    keepassxc = keepassxc || keepassxc_dans(&w, &tous);
+    refuser_le_texte(keepassxc, frappe)?;
     let Some(frappe) = frappe else {
         return Ok(Issue::fait(vec![formater(&ligne_de(
             &w,
@@ -578,38 +610,197 @@ fn geste(
     exiger_les_modificateurs_relaches(b)?;
     // 12. Tous les lots, avant le premier envoi : un caractère refusé n'en laisse partir aucun.
     let lots = calculer_les_lots(frappe, b)?;
-    // 13. Pour chaque unité : le premier plan accepté, l'envoi, la cadence. Un envoi que Windows
-    // n'insère pas du tout se juge au premier plan relu : UIPI bloque sans erreur l'envoi vers une
-    // fenêtre plus élevée qui vient de prendre le premier plan, un refus prévisible de Windows, et
-    // non un échec de l'outil. Le premier plan encore accepté, l'échec reste 3.
+    let permises = permises_dans_un_champ(frappe);
+    let refus_du_champ = match frappe {
+        Frappe::Touches { .. } => DEPLACEMENT_SEUL,
+        Frappe::Texte { .. } => FOCUS_MOT_DE_PASSE,
+    };
+    // Après 12, pour KeePassXC : la réponse de W et l'ouverture de l'automatisation.
+    if keepassxc {
+        ouvrir(r.fenetre.id, b)?;
+    }
+    let cadence = if keepassxc {
+        CADENCE_KEEPASSXC
+    } else {
+        CADENCE
+    };
+    let mut g = Garde {
+        r,
+        juges,
+        keepassxc,
+        arbre_de: None,
+        arbre: Vec::new(),
+    };
+    // 13. Pour chaque unité : sa garde (`garder_l_unite`), l'envoi, la cadence. Un envoi que
+    // Windows n'insère pas du tout se juge au premier plan relu : UIPI bloque sans erreur l'envoi
+    // vers une fenêtre plus élevée qui vient de prendre le premier plan, un refus prévisible de
+    // Windows, et non un échec de l'outil. Le premier plan encore accepté, l'échec reste 3.
     for (parties, lot) in lots.iter().enumerate() {
-        let change = || {
+        let refus = |tete: &str| {
             Arret::Refus(format!(
-                "le premier plan a changé : {parties} unités sur {} sont parties",
+                "{tete}{parties} unités sur {} sont parties",
                 lots.len()
             ))
         };
-        if premier_plan_accepte(&r, b)?.is_none() {
-            return Err(change());
+        match garder_l_unite(&mut g, b, None)? {
+            Avant::Change => return Err(refus(CHANGE)),
+            Avant::FocusIllisible => return Err(refus(FOCUS_ILLISIBLE)),
+            Avant::Part { motdepasse: true } if !permises[parties] => {
+                return Err(refus(refus_du_champ));
+            }
+            Avant::Part { .. } => {}
         }
         let inseres = s.envoyer(b, lot);
-        if inseres == 0 && premier_plan_accepte(&r, b)?.is_none() {
-            return Err(change());
+        if inseres == 0 && premier_plan_accepte(&g.r, b)?.is_none() {
+            return Err(refus(CHANGE));
         }
         insertion_complete(b, lot, inseres)?;
-        b.attendre(CADENCE);
+        b.attendre(cadence);
     }
     Ok(Issue::fait(Vec::new()))
 }
 
-/// Le refus de KeePassXC (ADR-0005, « KeePassXC »), pour `touche` et `taper` (`frappe`) : quand le
-/// processus de `w`, ou celui d'une de ses fenêtres enfants, est KeePassXC. `activer` vers lui
-/// reste permis.
-fn refuser_keepassxc(frappe: bool, w: &FenetreLue, tous: &[Processus]) -> Result<(), Arret> {
-    if frappe && keepassxc_dans(w, tous) {
-        return Err(Arret::Refus(KEEPASSXC.into()));
+/// Le texte de `taper` refusé quand la règle de KeePassXC s'applique (ADR-0005, « KeePassXC ») :
+/// une de ses unités est une tabulation ou une Entrée, qu'un saut de ligne, un CR seul ou un CR LF
+/// donnent. Il se juge sur les unités, celles qui partiraient.
+fn refuser_le_texte(keepassxc: bool, frappe: Option<&Frappe>) -> Result<(), Arret> {
+    match frappe {
+        Some(Frappe::Texte { unites, .. })
+            if keepassxc
+                && unites
+                    .iter()
+                    .any(|u| matches!(u, Unite::Tab | Unite::Entree)) =>
+        {
+            Err(Arret::Refus(TEXTE_REFUSE_PAR_KEEPASSXC.into()))
+        }
+        _ => Ok(()),
     }
-    Ok(())
+}
+
+/// Pour chaque lot de `frappe`, dans l'ordre de `calculer_les_lots`, s'il peut partir quand le
+/// focus de KeePassXC est dans un champ de mot de passe : pour `touche`, une touche de déplacement
+/// nue (Tab, Maj+Tab, les flèches, Debut, Fin, PageHaut, PageBas, Echap) ; pour `taper`, aucun.
+fn permises_dans_un_champ(frappe: &Frappe) -> Vec<bool> {
+    match frappe {
+        Frappe::Touches { combinaisons, fois } => {
+            let suite: Vec<bool> = combinaisons.iter().map(deplacement_nu).collect();
+            let mut permises = Vec::new();
+            for _ in 0..*fois {
+                permises.extend(suite.iter().copied());
+            }
+            permises
+        }
+        Frappe::Texte { unites, .. } => vec![false; unites.len()],
+    }
+}
+
+/// Vrai si `c` est une touche de déplacement, sans Ctrl ni Alt, et sans Maj sauf pour Tab.
+fn deplacement_nu(c: &Combinaison) -> bool {
+    !c.ctrl
+        && !c.alt
+        && match c.touche {
+            NomTouche::Tab => true,
+            NomTouche::Haut
+            | NomTouche::Bas
+            | NomTouche::Gauche
+            | NomTouche::Droite
+            | NomTouche::Debut
+            | NomTouche::Fin
+            | NomTouche::PageHaut
+            | NomTouche::PageBas
+            | NomTouche::Echap => !c.maj,
+            _ => false,
+        }
+}
+
+/// Ce que la garde d'une unité garde d'une unité à l'autre : la retenue, les PID dont le niveau
+/// est jugé (P d'emblée), si la règle de KeePassXC s'applique, et le dernier arbre lu pour elle, et
+/// de quelle fenêtre.
+pub(crate) struct Garde {
+    pub r: Retenue,
+    pub juges: BTreeSet<u32>,
+    pub keepassxc: bool,
+    pub arbre_de: Option<IdFenetre>,
+    pub arbre: Vec<ElementLu>,
+}
+
+/// L'issue de la garde : l'unité part (le focus de KeePassXC dans un champ de mot de passe, ou
+/// non) ; le premier plan n'est plus accepté, ou a changé entre (a) et (c) ; le focus de KeePassXC
+/// illisible.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Avant {
+    Part { motdepasse: bool },
+    Change,
+    FocusIllisible,
+}
+
+/// Les lectures propres à un geste, faites entre le premier plan accepté et sa relecture : elles
+/// rendent le PID de la fenêtre sous le point, P compris.
+pub(crate) type Entre<'a> =
+    &'a mut dyn FnMut(&PremierPlan, &[Processus], &mut dyn Bureau) -> Result<u32, Arret>;
+
+/// La garde d'une unité (ADR-0005, « Le premier plan accepté ») : (a) le premier plan accepté,
+/// sa lecture, l'instantané des processus et sa relecture (`premier_plan_et_instantane`) ; (b) les
+/// lectures d'entre-deux, chacune seulement si elle a lieu d'être : `entre`, s'il est donné ; le
+/// niveau de chaque PID pas encore jugé, celui du premier plan et celui qu'`entre` rend ; pour
+/// KeePassXC, l'arbre de la fenêtre au premier plan, lu à la première unité et chaque fois que
+/// cette fenêtre change, puis le focus ; (c) si (b) a lu quoi que ce soit, une seule lecture du
+/// premier plan, qui doit égaler la dernière de (a), chaîne des propriétaires comprise. Le même
+/// HWND, le même PID et la même chaîne disent que la fenêtre et son processus vivent encore : le
+/// jugement de (a) sur son instantané tient, sans un nouvel instantané qui séparerait (b) de
+/// l'envoi. Rien ne se lit après (c) : l'envoi, ou l'appel, la suit.
+pub(crate) fn garder_l_unite(
+    g: &mut Garde,
+    b: &mut dyn Bureau,
+    entre: Option<Entre<'_>>,
+) -> Result<Avant, Arret> {
+    let Some((pp, tous)) = premier_plan_et_instantane(&g.r, b)? else {
+        return Ok(Avant::Change);
+    };
+    let mut lu = false;
+    let mut a_juger = vec![pp.pid];
+    if let Some(entre) = entre {
+        a_juger.push(entre(&pp, &tous, b)?);
+        lu = true;
+    }
+    for pid in a_juger {
+        if !g.juges.contains(&pid) {
+            lu = true;
+            juger_le_niveau_de(pid, &mut g.juges, b)?;
+        }
+    }
+    let mut avant = Avant::Part { motdepasse: false };
+    if g.keepassxc {
+        lu = true;
+        if g.arbre_de != Some(pp.id) {
+            let fin = Moment(b.maintenant().0.saturating_add(DOCUMENT_VIDE_MAX.0));
+            g.arbre = lire_l_arbre(pp.id, fin, &admis(&g.r, &tous), b)?;
+            g.arbre_de = Some(pp.id);
+        }
+        avant = juger_le_focus(&g.arbre, b.lire_le_focus());
+    }
+    if lu && b.premier_plan().as_ref() != Some(&pp) {
+        return Ok(Avant::Change);
+    }
+    Ok(avant)
+}
+
+/// Le focus de KeePassXC, jugé sur l'arbre lu de la fenêtre au premier plan, et non sur son
+/// processus : illisible s'il ne se lit pas, s'il n'y en a aucun, s'il n'est pas un élément de
+/// l'arbre lu (indice nul ou au-delà), s'il est sur la fenêtre lue elle-même (indice 0), sur un
+/// élément écarté, ou sur un élément de type `Window`, `Pane` ou `Document`, que le focus du
+/// système touche juste après une activation, avant que l'application le rende à son champ. Sinon,
+/// l'unité part, dans un champ de mot de passe si le focus lu ou l'arbre le marquent.
+fn juger_le_focus(arbre: &[ElementLu], focus: Result<Option<FocusLu>, ErreurUia>) -> Avant {
+    let Ok(Some(f)) = focus else {
+        return Avant::FocusIllisible;
+    };
+    match f.indice.filter(|&i| i != 0).and_then(|i| arbre.get(i)) {
+        Some(e) if !e.hors && ![FENETRE, VOLET, DOCUMENT].contains(&e.genre) => Avant::Part {
+            motdepasse: f.motdepasse || e.motdepasse,
+        },
+        _ => Avant::FocusIllisible,
+    }
 }
 
 /// Vrai si le poste est verrouillé (ADR-0005, « Le poste verrouillé ») : le bureau d'entrée n'est
@@ -622,14 +813,27 @@ fn poste_verrouille(s: &EtatSession) -> bool {
         || s.etat.is_some_and(|etat| etat != WTS_ACTIF)
 }
 
-/// Le niveau d'intégrité (ADR-0005, « Le niveau d'intégrité se juge par comparaison ») : refus si
-/// celui de P dépasse celui de `pilote`, ou si l'un des deux ne se lit pas.
-fn juger_le_niveau(r: &Retenue, b: &mut dyn Bureau) -> Result<(), Arret> {
-    let cible = b.niveau_integrite(Some(r.processus.pid));
+/// Le niveau d'intégrité du processus `pid` comparé à celui de `pilote`, s'il n'est pas déjà dans
+/// `juges` (ADR-0005, « Le niveau d'intégrité se juge par comparaison ») : refus s'il dépasse celui
+/// de `pilote`, ou si l'un des deux ne se lit pas ; sinon, `pid` rejoint `juges`, et ne se relit
+/// plus de la commande. P s'y juge à la position 6, puis tout autre processus qui tient la fenêtre
+/// au premier plan accepté, ou, pour le pointeur, la fenêtre sous le point.
+pub(crate) fn juger_le_niveau_de(
+    pid: u32,
+    juges: &mut BTreeSet<u32>,
+    b: &mut dyn Bureau,
+) -> Result<(), Arret> {
+    if juges.contains(&pid) {
+        return Ok(());
+    }
+    let cible = b.niveau_integrite(Some(pid));
     let pilote = b.niveau_integrite(None);
     match (cible, pilote) {
         (Some(cible), Some(pilote)) if cible > pilote => Err(Arret::Refus(NIVEAU_PLUS_HAUT.into())),
-        (Some(_), Some(_)) => Ok(()),
+        (Some(_), Some(_)) => {
+            juges.insert(pid);
+            Ok(())
+        }
         _ => Err(Arret::Refus(NIVEAU_ILLISIBLE.into())),
     }
 }
@@ -743,13 +947,12 @@ pub(crate) fn sonder<T>(
 }
 
 /// W relue après l'activation, et l'instantané des processus relu après elle : la fenêtre de même
-/// HWND et de même processus que W, absente sinon (2). Le refus s'y rejuge, puis, pour `touche` et
-/// `taper` (`frappe`), la règle de KeePassXC : une restauration montre des enfants qu'une fenêtre
-/// réduite cachait. Les messages sont ceux de la retenue (`aucune_fenetre`, `refus_du_processus`).
+/// HWND et de même processus que W, absente sinon (2). Le refus s'y rejuge : une restauration
+/// montre des enfants qu'une fenêtre réduite cachait. Les messages sont ceux de la retenue
+/// (`aucune_fenetre`, `refus_du_processus`).
 fn rejuger(
     cible: &Cible,
     r: &Retenue,
-    frappe: bool,
     b: &mut dyn Bureau,
 ) -> Result<(FenetreLue, Vec<Processus>), Arret> {
     let (fenetres, tous) = lire_fenetres_et_processus(b)?;
@@ -760,7 +963,6 @@ fn rejuger(
     if let Some(nom) = fenetre_refusee(&w, &tous) {
         return Err(refus_du_processus(&nom));
     }
-    refuser_keepassxc(frappe, &w, &tous)?;
     Ok((w, tous))
 }
 
@@ -1144,9 +1346,15 @@ pub(crate) mod essai {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domaine::bureau::ErreurUia;
+    use crate::domaine::bureau::FocusLu;
     use crate::domaine::bureau::WTS_DEVERROUILLE;
     use crate::domaine::bureau::WTS_INCONNU;
     use crate::domaine::cli::VERSION;
+    use crate::domaine::cli::essai::cible;
+    use crate::domaine::element::UIA_DELAI;
+    use crate::domaine::element::essai::arbre_d_essai;
+    use crate::domaine::element::essai::vide;
     use crate::domaine::faux::Accord;
     use crate::domaine::faux::AppelFaux;
     use crate::domaine::faux::FauxBureau;
@@ -1163,6 +1371,7 @@ mod tests {
     use crate::domaine::gestes::essai::gestes;
     use crate::domaine::gestes::essai::premier_plan_juste_avant;
     use crate::domaine::gestes::essai::x;
+    use crate::domaine::lectures::DELAIS;
     use crate::domaine::touches::CRAN;
     use crate::domaine::touches::NomTouche;
     use crate::domaine::touches::essai::touches;
@@ -1209,13 +1418,6 @@ mod tests {
             .skip(1)
             .cloned()
             .collect()
-    }
-
-    /// Le refus de KeePassXC.
-    fn refus_keepassxc() -> Issue {
-        Issue::arret(Arret::Refus(
-            "KeePassXC : touche et taper sont refusés dans cette version".into(),
-        ))
     }
 
     /// Une session verrouillée par son bureau d'entrée.
@@ -1514,33 +1716,601 @@ mod tests {
         assert!(!appele(&b, |a| matches!(a, AppelFaux::PrendreVerrou(_))));
         assert!(aucun_geste(&b));
     }
-    #[test]
-    fn keepassxc_par_explorer_refuse_taper() {
-        let mut b = avec_keepassxc_par_explorer();
-        let i = x(&mut b, "taper --fenetre explorer --texte a");
-        assert_eq!(i, refus_keepassxc());
-        assert!(!appele(&b, |a| matches!(a, AppelFaux::PrendreVerrou(_))));
-        assert!(aucun_geste(&b));
-        // Le journal nomme le processus de la fenêtre retenue, P, non le nom demandé.
-        assert_eq!(b.journal, vec![format!("{TETE}taper\tKeePassXC\t1\t1\n")]);
+    // KeePassXC : la règle du champ (ADR-0005, « KeePassXC »).
+
+    /// Le focus de KeePassXC (60) dans le champ de mot de passe de l'arbre d'essai (5).
+    fn focus_mdp() -> Result<Option<FocusLu>, ErreurUia> {
+        Ok(Some(FocusLu {
+            pid: 60,
+            motdepasse: true,
+            indice: Some(5),
+        }))
     }
-    #[test]
-    fn keepassxc_par_explorer_refuse_touche() {
-        let mut b = avec_keepassxc_par_explorer();
-        let i = x(&mut b, "touche --fenetre explorer Tab");
-        assert_eq!(i, refus_keepassxc());
-        assert!(!appele(&b, |a| matches!(a, AppelFaux::PrendreVerrou(_))));
-        assert!(aucun_geste(&b));
+
+    /// Le focus de KeePassXC (60) dans le champ ordinaire de l'arbre d'essai (4).
+    fn focus_libre() -> Result<Option<FocusLu>, ErreurUia> {
+        Ok(Some(FocusLu {
+            pid: 60,
+            motdepasse: false,
+            indice: Some(4),
+        }))
     }
-    #[test]
-    fn keepassxc_enfant_de_w_refuse_taper() {
+
+    /// Le poste de `avec_keepassxc_par_explorer`, sa fenêtre 7 au premier plan, pour que les unités
+    /// partent sans activation, et ces focus lus dans l'ordre.
+    fn keepassxc(focus: Vec<Result<Option<FocusLu>, ErreurUia>>) -> FauxBureau {
+        let mut b = avec_keepassxc_par_explorer();
+        b.premier_plan = Some(pp(7, 60, Vec::new()));
+        b.focus = VecDeque::from(focus);
+        b
+    }
+
+    /// Le poste d'essai, dont la fenêtre 1 porte une fenêtre enfant de KeePassXC (300).
+    fn appli_avec_un_enfant_keepassxc() -> FauxBureau {
         let mut b = FauxBureau::avec_appli();
         b.processus.push(p(300, 4, "KeePassXC.exe", Some(1)));
         b.fenetres[0].pids_enfants = vec![300];
+        b
+    }
+
+    /// `executer` sur ces arguments, `pilote` en tête : pour un texte qui porte une tabulation ou
+    /// un saut de ligne, que `x` couperait.
+    fn xa(b: &mut FauxBureau, args: &[&str]) -> Issue {
+        let mut tous = vec![OsString::from("pilote")];
+        tous.extend(args.iter().map(OsString::from));
+        let issue = executer(&tous, b);
+        assert!(!b.ordre_rompu);
+        issue
+    }
+
+    fn refus(m: &str) -> Issue {
+        Issue::arret(Arret::Refus(m.into()))
+    }
+
+    /// Les appels de l'automatisation, dans l'ordre.
+    fn appels_uia(b: &FauxBureau) -> Vec<AppelFaux> {
+        b.appels
+            .iter()
+            .filter(|a| {
+                matches!(
+                    a,
+                    AppelFaux::OuvrirUia(_)
+                        | AppelFaux::LireArbre(_)
+                        | AppelFaux::LireFocus
+                        | AppelFaux::Repond(..)
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
+    const TEXTE_REFUSE: &str =
+        "KeePassXC : un texte qui porte une tabulation ou un saut de ligne est refusé";
+
+    #[test]
+    fn keepassxc_taper_passe_hors_d_un_champ_de_mot_de_passe() {
+        let mut b = keepassxc(vec![focus_libre()]);
+        let i = x(&mut b, "taper --fenetre explorer --texte ab");
+        assert_eq!(i, Issue::fait(vec![]));
+        assert_eq!(b.envois().len(), 2);
+        assert_eq!(
+            appels_uia(&b),
+            vec![
+                AppelFaux::Repond(IdFenetre(7), Duree(2_000)),
+                AppelFaux::OuvrirUia(DELAIS),
+                AppelFaux::LireArbre(IdFenetre(7)),
+                AppelFaux::LireFocus,
+                AppelFaux::LireFocus,
+            ]
+        );
+        // L'élément 1, une fenêtre de P (KeePassXC), qu'`admis` admet sans juger son nom : le focus
+        // 4, sous lui, reste accepté.
+        let mut b = keepassxc(vec![focus_libre()]);
+        let mut a = arbre_d_essai();
+        a[1].fenetre = true;
+        a[1].pid = 60;
+        b.arbres = VecDeque::from([a]);
+        let i = x(&mut b, "taper --fenetre explorer --texte ab");
+        assert_eq!(i, Issue::fait(vec![]));
+        assert_eq!(b.envois().len(), 2);
+    }
+
+    #[test]
+    fn keepassxc_refuse_taper_dans_un_champ_de_mot_de_passe() {
+        let mut b = keepassxc(vec![focus_mdp()]);
+        let i = x(&mut b, "taper --fenetre explorer --texte ab");
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus dans un champ de mot de passe ; 0 unités sur 2 sont parties")
+        );
+        assert!(b.envois().is_empty());
+        // Le journal nomme le processus de la fenêtre retenue, P, non le nom demandé.
+        assert_eq!(b.journal, vec![format!("{TETE}taper\tKeePassXC\t1\t2\n")]);
+    }
+
+    // Le champ se juge sur le marquage du focus lu comme sur celui de l'arbre : un champ marqué
+    // dans l'arbre refuse, même si le focus lu ne le dit pas.
+    #[test]
+    fn keepassxc_juge_aussi_le_marquage_de_l_arbre() {
+        let mut b = keepassxc(vec![Ok(Some(FocusLu {
+            pid: 60,
+            motdepasse: false,
+            indice: Some(5),
+        }))]);
+        let i = x(&mut b, "taper --fenetre explorer --texte ab");
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus dans un champ de mot de passe ; 0 unités sur 2 sont parties")
+        );
+        assert!(b.envois().is_empty());
+    }
+
+    #[test]
+    fn keepassxc_ouverture_et_arbre_rates_sortent_en_3() {
+        let echoue = |m: &str| Issue::arret(Arret::Echec(format!("échec du système : {m}")));
+        let mut b = keepassxc(vec![focus_libre()]);
+        b.repond = false;
+        let i = x(&mut b, "taper --fenetre explorer --texte ab");
+        assert_eq!(i, echoue("la fenêtre ne répond pas"));
+        assert!(appele(&b, |a| matches!(a, AppelFaux::Repond(..))));
+        assert!(!appele(&b, |a| matches!(a, AppelFaux::OuvrirUia(_))));
+        assert!(b.envois().is_empty());
+        let mut b = keepassxc(vec![focus_libre()]);
+        b.erreur_ouverture = Some(ErreurUia {
+            code: UIA_DELAI,
+            texte: "ouverture".into(),
+        });
+        let i = x(&mut b, "taper --fenetre explorer --texte ab");
+        assert_eq!(i, echoue("délai de l'automatisation dépassé"));
+        assert!(b.envois().is_empty());
+        let mut b = keepassxc(vec![focus_libre()]);
+        b.erreur_arbre = Some(ErreurUia {
+            code: UIA_DELAI,
+            texte: "arbre".into(),
+        });
+        let i = x(&mut b, "touche --fenetre explorer Tab");
+        assert_eq!(i, echoue("délai de l'automatisation dépassé"));
+        assert!(b.envois().is_empty());
+        assert!(!appele(&b, |a| matches!(a, AppelFaux::LireFocus)));
+    }
+
+    #[test]
+    fn keepassxc_relit_le_focus_avant_chaque_unite() {
+        let mut b = keepassxc(vec![focus_libre(), focus_mdp()]);
+        let i = x(&mut b, "taper --fenetre explorer --texte abc");
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus dans un champ de mot de passe ; 1 unités sur 3 sont parties")
+        );
+        assert_eq!(b.envois().len(), 1);
+        assert_eq!(compte(&b, &AppelFaux::LireFocus), 2);
+        // L'arbre ne se relit pas tant que la fenêtre au premier plan ne change pas.
+        assert_eq!(compte(&b, &AppelFaux::LireArbre(IdFenetre(7))), 1);
+    }
+
+    #[test]
+    fn keepassxc_sonde_l_arbre_avant_le_focus() {
+        let mut b = keepassxc(vec![focus_libre()]);
+        b.arbres = VecDeque::from([vide(), arbre_d_essai()]);
+        let i = x(&mut b, "touche --fenetre explorer Tab");
+        assert_eq!(i, Issue::fait(vec![]));
+        assert_eq!(
+            appels_uia(&b)[2..],
+            [
+                AppelFaux::LireArbre(IdFenetre(7)),
+                AppelFaux::LireArbre(IdFenetre(7)),
+                AppelFaux::LireFocus,
+            ]
+        );
+        assert!(ecoule(&b) >= 100);
+    }
+
+    // Un premier plan relu, même accepté, doit égaler celui d'avant les lectures d'entre-deux.
+    #[test]
+    fn keepassxc_premier_plan_change_pendant_la_lecture_du_focus() {
+        let mut b = appli_avec_un_enfant_keepassxc();
+        b.focus = VecDeque::from([focus_libre()]);
+        b.vol_apres_le_focus = Some((1, pp(2, 100, vec![IdFenetre(1)])));
+        let i = x(&mut b, "taper --fenetre appli-essai --texte ab");
+        assert_eq!(
+            i,
+            refus("le premier plan a changé : 0 unités sur 2 sont parties")
+        );
+        assert!(b.envois().is_empty());
+    }
+
+    #[test]
+    fn keepassxc_refuse_un_texte_qui_porte_une_tabulation() {
+        for t in ["a\tb", "a\nb", "a\r\nb", "a\rb"] {
+            let mut b = keepassxc(vec![focus_libre()]);
+            let i = xa(&mut b, &["taper", "--fenetre", "explorer", "--texte", t]);
+            assert_eq!(i, refus(TEXTE_REFUSE), "{t:?}");
+            assert!(!appele(&b, |a| matches!(a, AppelFaux::PrendreVerrou(_))));
+            assert!(aucun_geste(&b));
+            // Hors de KeePassXC, le même texte part.
+            let mut b = FauxBureau::avec_appli();
+            let i = xa(&mut b, &["taper", "--fenetre", "appli-essai", "--texte", t]);
+            assert_eq!(i, Issue::fait(vec![]), "{t:?}");
+        }
+        // La règle vaut pour `taper` seul : `touche Tab` part hors d'un champ de mot de passe.
+        let mut b = keepassxc(vec![focus_libre()]);
+        assert_eq!(
+            x(&mut b, "touche --fenetre explorer Tab"),
+            Issue::fait(vec![])
+        );
+    }
+
+    #[test]
+    fn keepassxc_touche_dans_un_champ_de_mot_de_passe() {
+        for t in [
+            "Tab", "Maj+Tab", "Haut", "Bas", "Gauche", "Droite", "Debut", "Fin", "PageHaut",
+            "PageBas", "Echap",
+        ] {
+            let mut b = keepassxc(vec![focus_mdp()]);
+            let i = x(&mut b, &format!("touche --fenetre explorer {t}"));
+            assert_eq!(i, Issue::fait(vec![]), "{t}");
+            assert_eq!(b.envois().len(), 1, "{t}");
+        }
+        for t in [
+            "Entree",
+            "Espace",
+            "Ctrl+V",
+            "Ctrl+Tab",
+            "Maj+Haut",
+            "Alt+Bas",
+            "F2",
+            "Maj+Echap",
+            "Ctrl+Fin",
+        ] {
+            let mut b = keepassxc(vec![focus_mdp()]);
+            let i = x(&mut b, &format!("touche --fenetre explorer {t}"));
+            assert_eq!(
+                i,
+                refus(
+                    "KeePassXC : seules les touches de déplacement passent dans un champ de mot \
+                     de passe ; 0 unités sur 1 sont parties"
+                ),
+                "{t}"
+            );
+            assert!(b.envois().is_empty(), "{t}");
+            // Hors d'un champ de mot de passe, la même touche part.
+            let mut b = keepassxc(vec![focus_libre()]);
+            let i = x(&mut b, &format!("touche --fenetre explorer {t}"));
+            assert_eq!(i, Issue::fait(vec![]), "{t}");
+        }
+        // Chaque unité se juge sur sa combinaison, `--fois` compris : Tab, Entree (libre), Tab
+        // (champ), puis Entree dans le champ refuse.
+        let mut b = keepassxc(vec![focus_libre(), focus_libre(), focus_mdp()]);
+        let i = x(&mut b, "touche --fenetre explorer Tab Entree --fois 2");
+        assert_eq!(
+            i,
+            refus(
+                "KeePassXC : seules les touches de déplacement passent dans un champ de mot de \
+                 passe ; 3 unités sur 4 sont parties"
+            )
+        );
+        assert_eq!(b.envois().len(), 3);
+    }
+
+    #[test]
+    fn keepassxc_focus_illisible_refuse() {
+        let lu = |indice: Option<usize>| {
+            Ok(Some(FocusLu {
+                pid: 60,
+                motdepasse: false,
+                indice,
+            }))
+        };
+        let cas: Vec<Result<Option<FocusLu>, ErreurUia>> = vec![
+            Ok(None),
+            Err(ErreurUia {
+                code: 0x8000_4005,
+                texte: "focus".into(),
+            }),
+            lu(None),
+            lu(Some(0)),
+            lu(Some(1)),
+            lu(Some(2)),
+            lu(Some(99)),
+        ];
+        for focus in cas {
+            let mut b = keepassxc(vec![focus.clone()]);
+            let i = x(&mut b, "touche --fenetre explorer Tab");
+            assert_eq!(
+                i,
+                refus("KeePassXC : focus illisible ; 0 unités sur 1 sont parties"),
+                "{focus:?}"
+            );
+            assert!(b.envois().is_empty(), "{focus:?}");
+        }
+        // L'élément 4, une fenêtre d'un processus 300 que `borner` écarte.
+        let mut b = keepassxc(vec![focus_libre()]);
+        let mut a = arbre_d_essai();
+        a[4].fenetre = true;
+        a[4].pid = 300;
+        b.arbres = VecDeque::from([a]);
+        let i = x(&mut b, "touche --fenetre explorer Tab");
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus illisible ; 0 unités sur 1 sont parties")
+        );
+        assert!(b.envois().is_empty());
+    }
+
+    #[test]
+    fn keepassxc_attend_100_ms_entre_deux_unites() {
+        let mut b = keepassxc(vec![focus_libre()]);
+        assert_eq!(
+            x(&mut b, "taper --fenetre explorer --texte ab"),
+            Issue::fait(vec![])
+        );
+        assert_eq!(compte(&b, &AppelFaux::Attendre(Duree(100))), 2);
+        assert_eq!(compte(&b, &AppelFaux::Attendre(CADENCE)), 0);
+        let envois: Vec<usize> = (0..b.appels.len())
+            .filter(|&i| matches!(b.appels[i], AppelFaux::Envoi(_)))
+            .collect();
+        for &i in &envois {
+            assert_eq!(b.appels[i + 1], AppelFaux::Attendre(Duree(100)));
+        }
+    }
+
+    #[test]
+    fn keepassxc_enfant_de_w_applique_la_regle() {
+        let mut b = appli_avec_un_enfant_keepassxc();
+        b.focus = VecDeque::from([focus_mdp()]);
         let i = x(&mut b, "taper --fenetre appli-essai --texte a");
-        assert_eq!(i, refus_keepassxc());
-        assert!(!appele(&b, |a| matches!(a, AppelFaux::PrendreVerrou(_))));
-        assert!(aucun_geste(&b));
+        assert_eq!(
+            i,
+            refus("KeePassXC : focus dans un champ de mot de passe ; 0 unités sur 1 sont parties")
+        );
+        assert!(appele(&b, |a| *a == AppelFaux::LireArbre(IdFenetre(1))));
+        assert!(b.envois().is_empty());
+        // `activer` ne lit pas le focus, ni n'ouvre l'automatisation.
+        let mut b = appli_avec_un_enfant_keepassxc();
+        b.focus = VecDeque::from([focus_mdp()]);
+        assert_eq!(x(&mut b, "activer --fenetre appli-essai").code, Code::Fait);
+        assert!(appels_uia(&b).is_empty());
+    }
+
+    // L'enfant KeePassXC ne paraît qu'à la relecture, après l'activation : la règle se rejuge.
+    #[test]
+    fn keepassxc_rejuge_apres_l_activation() {
+        let mut b = FauxBureau::avec_appli();
+        b.reduction = Reduction::JusquARestaurer;
+        b.enfant_tardif = Some(p(300, 4, "KeePassXC.exe", Some(1)));
+        let i = xa(
+            &mut b,
+            &["taper", "--fenetre", "appli-essai", "--texte", "a\tb"],
+        );
+        assert_eq!(i, refus(TEXTE_REFUSE));
+        assert!(appele(&b, |a| matches!(a, AppelFaux::Restaurer(_))));
+        assert!(!une_touche_envoyee(&b));
+        let mut b = FauxBureau::avec_appli();
+        b.reduction = Reduction::JusquARestaurer;
+        b.enfant_tardif = Some(p(300, 4, "KeePassXC.exe", Some(1)));
+        let i = x(&mut b, "taper --fenetre appli-essai --texte a");
+        assert_eq!(i, Issue::fait(vec![]));
+        let focus = b.appels.iter().position(|a| *a == AppelFaux::LireFocus);
+        let envoi = b
+            .appels
+            .iter()
+            .position(|a| matches!(a, AppelFaux::Envoi(_)));
+        assert!(focus.is_some() && focus < envoi, "{:?}", b.appels);
+        assert_eq!(b.envois().len(), 1);
+    }
+
+    #[test]
+    fn hors_de_keepassxc_le_focus_ne_se_lit_pas() {
+        let mut b = FauxBureau::avec_appli();
+        assert_eq!(
+            x(&mut b, "taper --fenetre appli-essai --texte ab"),
+            Issue::fait(vec![])
+        );
+        assert!(appels_uia(&b).is_empty());
+        assert_eq!(compte(&b, &AppelFaux::Attendre(CADENCE)), 2);
+    }
+
+    // Le niveau d'un dialogue que W possède, d'un autre processus (ADR-0005, « Le niveau
+    // d'intégrité se juge par comparaison ») : jugé avant sa première unité, une fois.
+    #[test]
+    fn niveau_juge_pour_un_dialogue_d_un_autre_processus() {
+        let dialogue = |niveau: Option<u32>| {
+            let mut b = FauxBureau::avec_appli();
+            b.processus.push(p(101, 100, "fils.exe", Some(6)));
+            b.premier_plan = Some(pp(2, 101, vec![IdFenetre(1)]));
+            b.niveaux = vec![(101, niveau)];
+            b
+        };
+        let mut b = dialogue(Some(0x3000));
+        let i = x(&mut b, "touche --fenetre appli-essai Tab");
+        assert_eq!(i, refus("fenêtre plus élevée que pilote"));
+        assert!(b.envois().is_empty());
+        let mut b = dialogue(None);
+        let i = x(&mut b, "touche --fenetre appli-essai Tab");
+        assert_eq!(i, refus("niveau d'intégrité illisible"));
+        assert!(b.envois().is_empty());
+        let mut b = dialogue(Some(0x2000));
+        let i = x(&mut b, "touche --fenetre appli-essai Tab --fois 3");
+        assert_eq!(i, Issue::fait(vec![]));
+        assert_eq!(b.envois().len(), 3);
+        assert_eq!(compte(&b, &AppelFaux::Niveau(Some(101))), 1);
+        assert_eq!(compte(&b, &AppelFaux::Niveau(Some(100))), 1);
+        // Le niveau de `pilote` se relit avec celui du dialogue, pour le comparer.
+        let mut b = dialogue(Some(0x2000));
+        b.niveau_pilote = None;
+        let i = x(&mut b, "touche --fenetre appli-essai Tab");
+        assert_eq!(i, refus("niveau d'intégrité illisible"));
+    }
+
+    #[test]
+    fn premier_plan_juste_avant_chaque_envoi_du_clavier() {
+        let mut b = keepassxc(vec![focus_libre()]);
+        assert_eq!(
+            x(&mut b, "taper --fenetre explorer --texte ab"),
+            Issue::fait(vec![])
+        );
+        assert!(premier_plan_juste_avant(&b), "{:?}", b.appels);
+        assert_eq!(b.envois().len(), 2);
+        focus_juste_avant(&b);
+        let mut b = keepassxc(vec![focus_mdp()]);
+        assert_eq!(
+            x(&mut b, "touche --fenetre explorer Tab"),
+            Issue::fait(vec![])
+        );
+        assert!(premier_plan_juste_avant(&b), "{:?}", b.appels);
+        focus_juste_avant(&b);
+        let mut b = FauxBureau::avec_appli();
+        b.processus.push(p(101, 100, "fils.exe", Some(6)));
+        b.premier_plan = Some(pp(2, 101, vec![IdFenetre(1)]));
+        b.niveaux = vec![(101, Some(0x2000))];
+        assert_eq!(
+            x(&mut b, "touche --fenetre appli-essai Tab --fois 3"),
+            Issue::fait(vec![])
+        );
+        assert!(premier_plan_juste_avant(&b), "{:?}", b.appels);
+    }
+
+    /// Pour KeePassXC : avant chaque envoi, le focus lu, puis une seule lecture du premier plan,
+    /// puis l'envoi, sans instantané des processus entre eux.
+    fn focus_juste_avant(b: &FauxBureau) {
+        for i in (0..b.appels.len()).filter(|&i| matches!(b.appels[i], AppelFaux::Envoi(_))) {
+            let avant = &b.appels[..i];
+            let focus = avant
+                .iter()
+                .rposition(|a| *a == AppelFaux::LireFocus)
+                .expect("un focus lu avant l'envoi");
+            assert_eq!(
+                avant[focus + 1..],
+                [AppelFaux::PremierPlan],
+                "{:?}",
+                b.appels
+            );
+        }
+    }
+
+    // La garde d'une unité, avec des lectures propres au geste (`entre`), comme le pointeur les
+    // fera : elles se lisent après le premier plan accepté, le niveau du PID qu'elles rendent se
+    // juge une fois, puis une seule relecture du premier plan, égale.
+    #[test]
+    fn garde_lit_entre_deux_puis_relit_le_premier_plan() {
+        let garde = |b: &mut FauxBureau| {
+            b.processus.push(p(101, 100, "fils.exe", Some(6)));
+            let r = retenir(&cible("appli-essai"), &b.fenetres, &b.processus).unwrap();
+            Garde {
+                r,
+                juges: BTreeSet::from([100]),
+                keepassxc: false,
+                arbre_de: None,
+                arbre: Vec::new(),
+            }
+        };
+        let sous = |pid: u32| {
+            move |pp: &PremierPlan, _: &[Processus], b: &mut dyn Bureau| -> Result<u32, Arret> {
+                b.zone_cliente(pp.id);
+                Ok(pid)
+            }
+        };
+        let mut b = FauxBureau::avec_appli();
+        let mut g = garde(&mut b);
+        b.niveaux = vec![(101, Some(0x2000))];
+        assert_eq!(
+            garder_l_unite(&mut g, &mut b, Some(&mut sous(101))),
+            Ok(Avant::Part { motdepasse: false })
+        );
+        assert_eq!(
+            b.appels,
+            vec![
+                AppelFaux::PremierPlan,
+                AppelFaux::Processus,
+                AppelFaux::PremierPlan,
+                AppelFaux::ZoneCliente(IdFenetre(1)),
+                AppelFaux::Niveau(Some(101)),
+                AppelFaux::Niveau(None),
+                AppelFaux::PremierPlan,
+            ]
+        );
+        assert!(g.juges.contains(&101));
+        // Le PID déjà jugé ne se relit pas ; la relecture du premier plan suit `entre` quand même.
+        b.appels.clear();
+        assert_eq!(
+            garder_l_unite(&mut g, &mut b, Some(&mut sous(101))),
+            Ok(Avant::Part { motdepasse: false })
+        );
+        assert_eq!(
+            b.appels,
+            vec![
+                AppelFaux::PremierPlan,
+                AppelFaux::Processus,
+                AppelFaux::PremierPlan,
+                AppelFaux::ZoneCliente(IdFenetre(1)),
+                AppelFaux::PremierPlan,
+            ]
+        );
+        // Sans `entre` ni rien à juger : la seule lecture de la tranche 1.
+        b.appels.clear();
+        assert_eq!(
+            garder_l_unite(&mut g, &mut b, None),
+            Ok(Avant::Part { motdepasse: false })
+        );
+        assert_eq!(
+            b.appels,
+            vec![
+                AppelFaux::PremierPlan,
+                AppelFaux::Processus,
+                AppelFaux::PremierPlan
+            ]
+        );
+        // Un niveau plus haut sous le point refuse, avant toute relecture.
+        let mut b = FauxBureau::avec_appli();
+        let mut g = garde(&mut b);
+        b.niveaux = vec![(101, Some(0x3000))];
+        assert_eq!(
+            garder_l_unite(&mut g, &mut b, Some(&mut sous(101))),
+            Err(Arret::Refus("fenêtre plus élevée que pilote".into()))
+        );
+        assert_eq!(b.appels.last(), Some(&AppelFaux::Niveau(None)));
+        // Un arrêt d'`entre` sort tel quel, sans relecture.
+        let mut b = FauxBureau::avec_appli();
+        let mut g = garde(&mut b);
+        let mut rate =
+            |_: &PremierPlan, _: &[Processus], _: &mut dyn Bureau| -> Result<u32, Arret> {
+                Err(Arret::Refus("point recouvert par une autre fenêtre".into()))
+            };
+        assert_eq!(
+            garder_l_unite(&mut g, &mut b, Some(&mut rate)),
+            Err(Arret::Refus("point recouvert par une autre fenêtre".into()))
+        );
+        assert_eq!(
+            b.appels,
+            vec![
+                AppelFaux::PremierPlan,
+                AppelFaux::Processus,
+                AppelFaux::PremierPlan
+            ]
+        );
+        // Un premier plan qui n'est pas accepté : `Change`, sans rien lire d'autre.
+        let mut b = FauxBureau::avec_appli();
+        let mut g = garde(&mut b);
+        b.premier_plan = Some(pp(50, 555, Vec::new()));
+        assert_eq!(
+            garder_l_unite(&mut g, &mut b, Some(&mut sous(101))),
+            Ok(Avant::Change)
+        );
+        assert!(!appele(&b, |a| matches!(a, AppelFaux::ZoneCliente(_))));
+        // Un premier plan qui change pendant `entre` : `Change`.
+        let mut b = FauxBureau::avec_appli();
+        let mut g = garde(&mut b);
+        b.uia_ouverte = true;
+        b.vol_apres_le_focus = Some((1, pp(2, 100, vec![IdFenetre(1)])));
+        let mut vol =
+            |_: &PremierPlan, _: &[Processus], b: &mut dyn Bureau| -> Result<u32, Arret> {
+                let _ = b.lire_le_focus();
+                Ok(100)
+            };
+        assert_eq!(
+            garder_l_unite(&mut g, &mut b, Some(&mut vol)),
+            Ok(Avant::Change)
+        );
     }
     #[test]
     fn activer_vers_keepassxc_est_permis() {
@@ -1836,6 +2606,7 @@ mod tests {
     fn constantes_par_leur_valeur() {
         assert_eq!(ATTENTE_DU_VERROU, Duree(5_000));
         assert_eq!(CADENCE, Duree(5));
+        assert_eq!(CADENCE_KEEPASSXC, Duree(100));
         assert_eq!(
             [WTS_VERROUILLE, WTS_DEVERROUILLE, WTS_INCONNU, WTS_ACTIF],
             [0, 1, -1, 0]
@@ -2049,16 +2820,6 @@ mod tests {
             ))
         );
         assert_eq!(compte(&b, &AppelFaux::Fenetres), 2);
-        assert!(!une_touche_envoyee(&b));
-    }
-    #[test]
-    fn keepassxc_rejuge_apres_l_activation() {
-        let mut b = FauxBureau::avec_appli();
-        b.reduction = Reduction::JusquARestaurer;
-        b.enfant_tardif = Some(p(300, 4, "KeePassXC.exe", Some(1)));
-        let i = x(&mut b, "touche --fenetre appli-essai Tab");
-        assert_eq!(i, refus_keepassxc());
-        assert!(appele(&b, |a| matches!(a, AppelFaux::Restaurer(_))));
         assert!(!une_touche_envoyee(&b));
     }
     #[test]

@@ -36,9 +36,6 @@ const PARAMETRES_MAX: Duration = Duration::from_secs(15);
 /// autant d'unités sont parties.
 const SAISIES_AVANT_LE_VOL: usize = 100;
 
-/// Le message du refus de KeePassXC (ADR-0005, « KeePassXC »).
-const KEEPASSXC: &str = "KeePassXC : touche et taper sont refusés dans cette version";
-
 /// Le message du refus des Paramètres, le nom gardant la casse de l'exécutable.
 const SYSTEMSETTINGS: &str = "fenêtre refusée : processus SystemSettings";
 
@@ -382,25 +379,6 @@ fn copie_systemsettings_refusee() {
         "{:?}",
         permise.lignes()
     );
-    thread::sleep(CALME);
-    assert!(!a_recu_une_frappe(&copie), "{:?}", copie.lignes());
-}
-
-/// Une copie nommée `KeePassXC` refuse `taper` et `touche` en 1 (ADR-0005, « KeePassXC ») : rien
-/// ne part.
-#[ignore = "il pilote le bureau : la CI le lance"]
-#[test]
-fn copie_keepassxc_refuse_taper_et_touche() {
-    let copie = lancer_appli("KeePassXC", &["--focus", "champ"]);
-    let profil = Profil::neuf("keepassxc");
-    let t = pilote(
-        &profil,
-        &["taper", "--fenetre", "KeePassXC", "--texte", "x"],
-        None,
-    );
-    assert_eq!((t.code, t.message()), (1, KEEPASSXC.to_string()));
-    let k = pilote(&profil, &["touche", "--fenetre", "KeePassXC", "Tab"], None);
-    assert_eq!((k.code, k.message()), (1, KEEPASSXC.to_string()));
     thread::sleep(CALME);
     assert!(!a_recu_une_frappe(&copie), "{:?}", copie.lignes());
 }
