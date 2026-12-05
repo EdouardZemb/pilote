@@ -94,7 +94,9 @@ entre chevrons. `--nom` et `--titre` reçoivent le texte brut, sans échappement
   racine ; aucun sort en 2.
 - `trouver` écrit une ligne par candidat, ou la seule du rang de `--rang` ; `focus` et `valeur`, la
   seule ligne de leur élément ; `defilables`, une ligne par élément non écarté qui défile dans un
-  sens au moins, W exclue, comme des candidats du sélecteur.
+  sens au moins, W exclue, comme des candidats du sélecteur. Un élément qui ne défile
+  qu'horizontalement y paraît, alors que `defiler` n'agit qu'à la verticale et le refuse en 3
+  (« Les gestes de l'automatisation »).
 
 ### Les codes de sortie
 
@@ -268,12 +270,14 @@ Le choix d'un élément se fait dans le domaine pur, sur l'arbre que la couche W
 
 ### L'attente
 
-`--attendre <ms>`, sur `focus`, `trouver`, `valeur` et `arbre`, sonde toutes les 100 ms jusqu'à
-trouver ce qu'il attend, au plus ce délai : une session ne peut pas dormir entre deux appels.
+`--attendre <ms>`, sur `focus`, `trouver`, `valeur` et `arbre`, rejoue toutes les 100 ms ce qui
+peut encore changer, jusqu'à l'échéance que dit la suite : une session ne peut pas dormir entre
+deux appels.
 
 - `trouver` et `valeur` attendent l'élément de leur sélecteur, `valeur --egale <texte>` sa valeur.
 - `focus` accepte les options du sélecteur, et attend que l'élément focalisé y réponde, ou, sans
-  elles, que le focus soit dans W.
+  elles, que le premier plan soit accepté et le focus dans la fenêtre au premier plan accepté, W
+  ou un dialogue qu'elle possède.
 - `arbre` attend le groupe de `--dans`, ou un document non vide.
 - **Le document vide.** Un arbre est vide si le `Document` de la page, le premier en ordre de
   document qui n'a aucun ancêtre `Document` ni d'ancêtre `Window` autre que W (un dialogue que W

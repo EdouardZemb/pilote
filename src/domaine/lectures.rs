@@ -807,18 +807,46 @@ mod tests {
         assert_eq!(x(&mut b, "focus --fenetre appli-essai"), delai);
     }
 
+    // Chaque lecture, sur ses chemins de succès, de refus, de reprise et d'erreur.
     #[test]
     fn lectures_n_activent_rien() {
+        let tel_quel: fn(&mut FauxBureau) = |_| {};
+        let autre_premier_plan: fn(&mut FauxBureau) = |b| {
+            b.processus.push(p(300, 0, "autre.exe", Some(1)));
+            b.premier_plan = Some(pp(9, 300, Vec::new()));
+        };
+        let arbre_illisible: fn(&mut FauxBureau) = |b| {
+            b.erreur_arbre = Some(erreur(
+                UIA_DELAI,
+                "ElementFromHandleBuildCache : 0x80131505",
+            ));
+        };
+        let valeur_illisible: fn(&mut FauxBureau) = |b| {
+            b.erreur_valeur = Some(erreur(UIA_DISPARU, "CurrentValue : 0x80040201"));
+        };
+        let muet: fn(&mut FauxBureau) = |b| b.repond = false;
+        let mut cas = Vec::new();
         for s in [
             "focus",
-            "focus --id depart",
+            "focus --id depart --attendre 300",
             "arbre",
+            "arbre --dans Rien --attendre 300",
             "trouver --nom Départ",
+            "trouver --nom Rien --attendre 300",
             "valeur --id champ",
+            "valeur --id champ --egale autre --attendre 300",
             "valeur --id motdepasse",
+            "valeur --id depart",
             "defilables",
         ] {
+            for reglage in [tel_quel, arbre_illisible, valeur_illisible, muet] {
+                cas.push((s, reglage));
+            }
+        }
+        cas.push(("focus --attendre 300", autre_premier_plan));
+        for (s, reglage) in cas {
             let mut b = FauxBureau::avec_appli();
+            reglage(&mut b);
             x(&mut b, &format!("{s} --fenetre appli-essai"));
             assert!(aucun_geste(&b), "{s}");
             assert!(
@@ -841,6 +869,15 @@ mod tests {
         assert_eq!(
             x(&mut b, "focus --fenetre appli-essai"),
             Issue::fait(vec!["[Edit] <Champ> id=champ valeur=bonjour".into()])
+        );
+        // La ligne porte `dans` : un bouton du groupe « Couleur ».
+        let mut b = FauxBureau::avec_appli();
+        b.focus = VecDeque::from([focus_sur(8)]);
+        assert_eq!(
+            x(&mut b, "focus --fenetre appli-essai"),
+            Issue::fait(vec![
+                "[RadioButton] <Toutes> id=couleur-toutes etat=choisi dans=Couleur".into()
+            ])
         );
     }
 
@@ -1097,6 +1134,20 @@ mod tests {
             x(&mut b, "valeur --fenetre appli-essai --id champ"),
             Issue::fait(vec!["[Edit] <Champ> id=champ valeur=bonjour".into()])
         );
+        // La ligne porte `dans` : un champ (19) du groupe « Options ».
+        let mut b = FauxBureau::avec_appli();
+        for a in &mut b.arbres {
+            a.push(ElementLu {
+                id: "note".into(),
+                lecture_seule: Some(false),
+                ..e(Some(13), 50_004, "Note")
+            });
+        }
+        b.valeurs.insert(19, VecDeque::from(["x".to_string()]));
+        assert_eq!(
+            x(&mut b, "valeur --fenetre appli-essai --id note"),
+            Issue::fait(vec!["[Edit] <Note> id=note valeur=x dans=Options".into()])
+        );
     }
 
     #[test]
@@ -1195,13 +1246,22 @@ mod tests {
     #[test]
     fn rejoue_et_arrete_selon_l_attente() {
         // Arrêtent tout de suite : le mot de passe, le motif absent, l'élément disparu.
-        for s in ["valeur --id motdepasse", "valeur --id depart"] {
+        for (s, issue) in [
+            (
+                "valeur --id motdepasse",
+                refus("valeur non rendue : champ de mot de passe"),
+            ),
+            (
+                "valeur --id depart",
+                echoue("l'élément n'offre pas le motif Value"),
+            ),
+        ] {
             let mut b = FauxBureau::avec_appli();
             let i = x(
                 &mut b,
                 &format!("{s} --fenetre appli-essai --attendre 1000"),
             );
-            assert_ne!(i.code, Code::Fait, "{s}");
+            assert_eq!(i, issue, "{s}");
             assert_eq!(ecoule(&b), 0, "{s}");
         }
         let mut b = FauxBureau::avec_appli();
@@ -1210,7 +1270,7 @@ mod tests {
             &mut b,
             "valeur --fenetre appli-essai --id champ --attendre 1000",
         );
-        assert_eq!(i.code, Code::Introuvable);
+        assert_eq!(i, introuvable("l'élément a disparu"));
         assert_eq!(ecoule(&b), 0);
         // Se rejouent jusqu'à la borne.
         for s in [
@@ -1387,13 +1447,47 @@ mod tests {
             x(&mut b, "defilables --fenetre appli-essai").sortie,
             vec!["[Group] <Cadre des lignes> id=cadre"]
         );
+        // La ligne porte `dans` : une liste (19) du groupe « Options » qui défile.
+        let mut b = FauxBureau::avec_appli();
+        for a in &mut b.arbres {
+            a.push(ElementLu {
+                defile: Some(Defile {
+                    vertical: true,
+                    horizontal: false,
+                }),
+                ..e(Some(13), 50_008, "Liste")
+            });
+        }
+        assert_eq!(
+            x(&mut b, "defilables --fenetre appli-essai").sortie,
+            vec![
+                "[Group] <Cadre des lignes> id=cadre",
+                "[List] <Liste> dans=Options"
+            ]
+        );
     }
 
     #[test]
     fn lecture_ecrit_sa_ligne_au_journal() {
-        let mut b = FauxBureau::avec_appli();
-        assert_eq!(x(&mut b, "arbre --fenetre appli-essai").code, Code::Fait);
-        assert_eq!(b.journal, vec![format!("{TETE}arbre\tappli-essai\t0\t\n")]);
+        for s in [
+            "focus",
+            "arbre",
+            "trouver",
+            "valeur --id champ",
+            "defilables",
+        ] {
+            let mut b = FauxBureau::avec_appli();
+            assert_eq!(
+                x(&mut b, &format!("{s} --fenetre appli-essai")).code,
+                Code::Fait
+            );
+            let nom = s.split(' ').next().unwrap_or_default();
+            assert_eq!(
+                b.journal,
+                vec![format!("{TETE}{nom}\tappli-essai\t0\t\n")],
+                "{s}"
+            );
+        }
     }
 
     // La couche doit rendre un arbre bien formé : sinon, échec du système, avant tout jugement.

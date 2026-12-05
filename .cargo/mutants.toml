@@ -13,8 +13,8 @@ exclude_re = [
     # `attendre_que` rejoue un essai raté jusqu'à son échéance, sans autre borne que le temps, que
     # le faux bureau n'avance que par `attendre`. La garde `maintenant >= fin` changée en `false`, ou
     # en `maintenant < fin`, ne rend plus jamais l'arrêt une fois l'échéance passée : sans
-    # `--attendre`, l'échéance est la première lecture, et le premier essai raté rejoue sans fin. Un
-    # test qui les tuerait les ferait boucler. L'échéance exacte est gardée par
+    # `--attendre`, l'échéance est la première lecture, et le premier essai raté rejoue sans fin : la
+    # suite boucle sous eux, et aucun test ne les tue sans boucler. L'échéance exacte est gardée par
     # `rejoue_et_arrete_selon_l_attente`, `focus_avec_selecteur_et_attente` et
     # `attente_courte_rejoue_une_fois`, qui comptent le temps écoulé.
     'src/domaine/lectures\.rs:\d+:\d+: replace match guard b\.maintenant\(\) >= fin with false in attendre_que$',
@@ -22,7 +22,7 @@ exclude_re = [
     # `sonder` attend au plus ce qui reste jusqu'à sa borne. `ecoule >= borne` changé en
     # `ecoule < borne` ne rend plus jamais `None` une fois la borne atteinte : une sonde de borne
     # nulle, celle d'une reprise de `--attendre` qui tombe à l'échéance, attend alors le reste, nul,
-    # sans fin. Un test qui le tuerait le ferait boucler. La borne est gardée par les tests de
+    # sans fin : la suite boucle sous lui. La borne est gardée par les tests de
     # l'activation (`activer_attend_une_restauration_tardive`,
     # `activer_attend_que_les_modificateurs_soient_relaches`) et du document vide
     # (`document_vide_rend_ce_qu_il_a_apres_2_s`), qui échouent sous ce mutant pour toute borne non
