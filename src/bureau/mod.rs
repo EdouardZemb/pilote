@@ -11,13 +11,22 @@ mod gardes;
 mod processus;
 
 use crate::domaine::bureau::Bureau;
+use crate::domaine::bureau::DelaisUia;
 use crate::domaine::bureau::Duree;
+use crate::domaine::bureau::ElementLu;
 use crate::domaine::bureau::ErreurSysteme;
+use crate::domaine::bureau::ErreurUia;
+use crate::domaine::bureau::EtatLu;
 use crate::domaine::bureau::EtatSession;
 use crate::domaine::bureau::EtatVerrou;
 use crate::domaine::bureau::Evenement;
+use crate::domaine::bureau::FocusLu;
+use crate::domaine::bureau::GesteUia;
+use crate::domaine::bureau::Image;
 use crate::domaine::bureau::Moment;
+use crate::domaine::bureau::Point;
 use crate::domaine::bureau::Produit;
+use crate::domaine::bureau::Rect;
 use crate::domaine::fenetre::FenetreLue;
 use crate::domaine::fenetre::IdFenetre;
 use crate::domaine::fenetre::PremierPlan;
@@ -141,7 +150,7 @@ impl Bureau for BureauWindows {
         clavier::touches_enfoncees()
     }
 
-    fn verr_maj(&mut self) -> bool {
+    fn verr_maj(&mut self) -> Option<bool> {
         clavier::verr_maj()
     }
 
@@ -155,6 +164,86 @@ impl Bureau for BureauWindows {
 
     fn envoyer(&mut self, lot: &[Evenement]) -> u32 {
         clavier::envoyer(lot)
+    }
+
+    // Les quinze méthodes qui suivent sont provisoires : chacune rend l'échec, sans rien lire ni
+    // faire, et la Tâche 11 de la tranche 2 les réalise toutes. Aucune sous-commande livrée ne les
+    // appelle encore.
+
+    fn ouvrir_l_automatisation(&mut self, _delais: DelaisUia) -> Result<(), ErreurUia> {
+        Err(pas_encore_realise())
+    }
+
+    fn lire_l_arbre(&mut self, _f: IdFenetre) -> Result<Vec<ElementLu>, ErreurUia> {
+        Err(pas_encore_realise())
+    }
+
+    fn lire_le_focus(&mut self) -> Result<Option<FocusLu>, ErreurUia> {
+        Err(pas_encore_realise())
+    }
+
+    fn relire_le_marquage(&mut self, _i: usize) -> Result<bool, ErreurUia> {
+        Err(pas_encore_realise())
+    }
+
+    fn lire_la_valeur(&mut self, _i: usize) -> Result<String, ErreurUia> {
+        Err(pas_encore_realise())
+    }
+
+    fn relire_l_etat(&mut self, _i: usize) -> Result<EtatLu, ErreurUia> {
+        Err(pas_encore_realise())
+    }
+
+    fn agir(&mut self, _i: usize, _geste: GesteUia) -> Result<(), ErreurUia> {
+        Err(pas_encore_realise())
+    }
+
+    fn repond(&mut self, _f: IdFenetre, _delai: Duree) -> bool {
+        false
+    }
+
+    fn capturer(&mut self, _f: IdFenetre) -> Result<Image, ErreurSysteme> {
+        Err(ErreurSysteme(PAS_ENCORE_REALISE.into()))
+    }
+
+    fn ecrire_fichier(&mut self, _chemin: &Path, _octets: &[u8]) -> Result<(), ErreurSysteme> {
+        Err(ErreurSysteme(PAS_ENCORE_REALISE.into()))
+    }
+
+    fn zone_cliente(&mut self, _f: IdFenetre) -> Option<Rect> {
+        None
+    }
+
+    fn fenetre_sous(&mut self, _p: Point) -> Option<PremierPlan> {
+        None
+    }
+
+    fn bureau_virtuel(&mut self) -> Rect {
+        Rect {
+            x: 0,
+            y: 0,
+            largeur: 0,
+            hauteur: 0,
+        }
+    }
+
+    fn boutons_inverses(&mut self) -> bool {
+        false
+    }
+
+    fn sensible_au_dpi(&mut self) -> bool {
+        false
+    }
+}
+
+/// Le texte des réalisations provisoires de la couche.
+const PAS_ENCORE_REALISE: &str = "pas encore réalisé";
+
+/// L'erreur d'une réalisation provisoire de l'automatisation : `E_NOTIMPL` (0x80004001).
+fn pas_encore_realise() -> ErreurUia {
+    ErreurUia {
+        code: 0x8000_4001,
+        texte: PAS_ENCORE_REALISE.into(),
     }
 }
 

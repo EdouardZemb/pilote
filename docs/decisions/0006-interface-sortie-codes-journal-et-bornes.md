@@ -3,6 +3,7 @@
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0004](0004-interface-sortie-codes-et-selecteur.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 7, 8, 11 et 12, et ce que la décision 5 dit des candidates ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 4, 6 et 7, et, pour la frappe par la disposition du clavier, 2 et 9
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
+- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1
 
 ## Contexte
 
@@ -76,7 +77,7 @@ entre chevrons. `--nom` et `--titre` reçoivent le texte brut, sans échappement
 | Code | Sens |
 |---|---|
 | 0 | fait |
-| 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; point de clic ou de molette hors de la fenêtre retenue ; les refus de KeePassXC pour `taper` et `touche` ; `valeur` sur un champ de mot de passe ; fenêtre réduite pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée |
+| 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; point de clic ou de molette hors de la fenêtre retenue ; les refus de KeePassXC pour `taper` et `touche` ; `valeur` sur un champ de mot de passe ; fenêtre réduite pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée ou illisible |
 | 2 | introuvable : fenêtre ou élément, ou plusieurs candidats sans `--titre`, `--pid` ou `--rang` ; la fenêtre retenue disparue après l'activation ; avec `--attendre`, rien de trouvé dans le délai |
 | 3 | le geste a échoué : l'élément n'offre pas le geste demandé, une capture toute noire, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
 | 64 | usage : une option inconnue, manquante ou mal formée, une valeur hors de ses bornes, une touche inconnue, un texte illisible, vide, trop long ou qui porte un caractère de contrôle, un fichier ou une entrée standard illisibles, une sous-commande pas encore livrée |
@@ -105,6 +106,7 @@ Les messages que les tests vérifient, mot pour mot :
 | 1 | `caractère absent du clavier : « <c> »` |
 | 1 | `touche morte : « <c> »` |
 | 1 | `Verr. Maj est allumée` |
+| 1 | `Verr. Maj illisible` |
 | 1 | `KeePassXC : touche et taper sont refusés dans cette version` |
 | 1 | `journal inaccessible : ouvert dans une autre application ?` |
 | 64 | `pas encore livrée : <sous-commande>` |
@@ -354,6 +356,8 @@ exécution.
   (« Le sélecteur »).
 - `--x` et `--y` admettent un nombre négatif à l'analyse, et sont des pixels physiques depuis le
   coin haut gauche de la zone cliente ; un `--crans` positif tourne vers le haut (« Les bornes »).
+- Avec `--comme-au-clavier`, une Verr. Maj dont l'état ne se lit pas sort en 1, « Verr. Maj
+  illisible » (« Les codes de sortie », « Les messages »).
 
 ## Conséquences
 
@@ -415,6 +419,9 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   de chaque option ; `--x`, `--y` et `--crans` négatifs ; chaque option de texte du sélecteur, de
   `valeur`, d'`arbre`, de la cible et de `taper` porte une valeur à tiret ; l'aide de `molette` dit
   le sens des crans.
+- **Verr. Maj illisible** (« Les codes de sortie », « Les messages ») : `src/domaine/gestes.rs`,
+  `verr_maj_illisible_refuse` : avec `--comme-au-clavier`, 1 et « Verr. Maj illisible », mot pour
+  mot, sans aucun geste.
 
 ## Révision
 

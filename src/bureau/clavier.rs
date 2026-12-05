@@ -263,9 +263,11 @@ pub fn touches_enfoncees() -> Vec<u8> {
         .collect()
 }
 
-/// Vrai si Verr. Maj est allumée (`GetKeyState`, le bit bas).
-pub fn verr_maj() -> bool {
+/// Verr. Maj allumée (`GetKeyState`, le bit bas). Provisoire : la lecture se fait sur le fil de
+/// `pilote` et rend toujours `Some` ; la Tâche 11 de la tranche 2 la passe sur un fil neuf, et rend
+/// `None` quand l'état ne se lit pas.
+pub fn verr_maj() -> Option<bool> {
     // SAFETY: lecture de l'état d'une touche.
     let etat = unsafe { GetKeyState(i32::from(VK_CAPITAL.0)) };
-    etat & 1 != 0
+    Some(etat & 1 != 0)
 }

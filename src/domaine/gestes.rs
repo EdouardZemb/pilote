@@ -101,6 +101,7 @@ const NIVEAU_PLUS_HAUT: &str = "fenêtre plus élevée que pilote";
 const NIVEAU_ILLISIBLE: &str = "niveau d'intégrité illisible";
 const MODIFICATEUR_ENFONCE: &str = "touche de modification enfoncée";
 const VERR_MAJ: &str = "Verr. Maj est allumée";
+const VERR_MAJ_ILLISIBLE: &str = "Verr. Maj illisible";
 const PREMIER_PLAN_REFUSE: &str = "Windows a refusé le premier plan";
 const LIGNE_PERDUE: &str = "le journal n'a pas reçu sa ligne";
 
@@ -477,7 +478,7 @@ fn geste(
     juger_le_niveau(&r, b)?;
     // 7. Les touches enfoncées.
     exiger_les_modificateurs_relaches(b)?;
-    // 8. Verr. Maj, pour `taper --comme-au-clavier` seulement.
+    // 8. Verr. Maj, pour `taper --comme-au-clavier` seulement : allumée ou illisible, refus.
     let par_la_disposition = matches!(
         frappe,
         Some(Frappe::Texte {
@@ -485,8 +486,12 @@ fn geste(
             ..
         })
     );
-    if par_la_disposition && b.verr_maj() {
-        return Err(Arret::Refus(VERR_MAJ.into()));
+    if par_la_disposition {
+        match b.verr_maj() {
+            Some(false) => {}
+            Some(true) => return Err(Arret::Refus(VERR_MAJ.into())),
+            None => return Err(Arret::Refus(VERR_MAJ_ILLISIBLE.into())),
+        }
     }
     // 9. L'activation.
     let pp = activer(&r, s, b)?;
@@ -777,22 +782,216 @@ fn echec_systeme(e: ErreurSysteme) -> Arret {
     echec(&echapper(&e.0))
 }
 
+/// Les aides des tests du domaine, que les tests de chaque module emploient.
+#[cfg(test)]
+pub(crate) mod essai {
+    use super::executer;
+    use crate::domaine::cli::essai::a;
+    use crate::domaine::faux::AppelFaux;
+    use crate::domaine::faux::DEBUT;
+    use crate::domaine::faux::FauxBureau;
+    use crate::domaine::fenetre::essai::f;
+    use crate::domaine::fenetre::essai::p;
+    use crate::domaine::sortie::Issue;
+
+    /// `executer` sur les arguments de `s`, `pilote` en tête, puis la vérification que le faux n'a
+    /// vu aucune lecture de l'automatisation avant son ouverture.
+    pub(crate) fn x(b: &mut FauxBureau, s: &str) -> Issue {
+        let issue = executer(&a(s), b);
+        assert!(
+            !b.ordre_rompu,
+            "lecture de l'automatisation avant son ouverture"
+        );
+        issue
+    }
+
+    /// Vrai si le faux bureau n'a reçu ni `Restaurer`, ni `Demande`, ni `Envoi`, ni `Agir`.
+    pub(crate) fn aucun_geste(b: &FauxBureau) -> bool {
+        gestes(b).is_empty()
+    }
+
+    /// Les `Restaurer`, `Demande`, `Envoi` et `Agir` reçus, dans l'ordre.
+    pub(crate) fn gestes(b: &FauxBureau) -> Vec<AppelFaux> {
+        b.appels
+            .iter()
+            .filter(|a| {
+                matches!(
+                    a,
+                    AppelFaux::Restaurer(_)
+                        | AppelFaux::Demande(_)
+                        | AppelFaux::Envoi(_)
+                        | AppelFaux::Agir(..)
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Vrai si le faux bureau a reçu un appel que `quoi` reconnaît.
+    pub(crate) fn appele(b: &FauxBureau, quoi: fn(&AppelFaux) -> bool) -> bool {
+        b.appels.iter().any(quoi)
+    }
+
+    /// Le nombre d'appels égaux à `appel`.
+    pub(crate) fn compte(b: &FauxBureau, appel: &AppelFaux) -> usize {
+        b.appels.iter().filter(|a| *a == appel).count()
+    }
+
+    /// Le temps simulé écoulé depuis le début.
+    pub(crate) fn ecoule(b: &FauxBureau) -> u64 {
+        b.temps - DEBUT
+    }
+
+    /// Le poste de la tranche 1 : explorer (50), qui a lancé KeePassXC (60), dont la fenêtre 7 est
+    /// titrée.
+    pub(crate) fn avec_keepassxc_par_explorer() -> FauxBureau {
+        let mut b = FauxBureau::avec_appli();
+        b.processus.push(p(50, 4, "explorer.exe", Some(1)));
+        b.processus.push(p(60, 50, "KeePassXC.exe", Some(2)));
+        b.fenetres.push(f(7, 60, "Base.kdbx - KeePassXC"));
+        b
+    }
+
+    /// Vrai si chaque `Envoi` et chaque `Agir` suit exactement `[PremierPlan, Processus,
+    /// PremierPlan]`, ou `[PremierPlan, Processus, PremierPlan, <lectures sans Processus ni
+    /// PremierPlan>, PremierPlan]`, au moins une lecture entre les deux, et s'il y en a au moins un :
+    /// pour un geste sans activation ni insertion partielle, le premier plan déjà accepté.
+    pub(crate) fn premier_plan_juste_avant(b: &FauxBureau) -> bool {
+        let unites: Vec<usize> = (0..b.appels.len())
+            .filter(|&i| matches!(b.appels[i], AppelFaux::Envoi(_) | AppelFaux::Agir(..)))
+            .collect();
+        !unites.is_empty() && unites.iter().all(|&i| garde_avant(&b.appels[..i]))
+    }
+
+    /// Vrai si `avant` finit par la garde d'une unité : le premier plan accepté, puis, s'il y a
+    /// des lectures d'entre-deux, une seule relecture du premier plan après elles.
+    fn garde_avant(avant: &[AppelFaux]) -> bool {
+        const ACCEPTE: [AppelFaux; 3] = [
+            AppelFaux::PremierPlan,
+            AppelFaux::Processus,
+            AppelFaux::PremierPlan,
+        ];
+        if avant.ends_with(&ACCEPTE) {
+            return true;
+        }
+        let Some((AppelFaux::PremierPlan, reste)) = avant.split_last() else {
+            return false;
+        };
+        let lectures = reste
+            .iter()
+            .rev()
+            .take_while(|a| !matches!(a, AppelFaux::PremierPlan | AppelFaux::Processus))
+            .count();
+        lectures > 0 && reste[..reste.len() - lectures].ends_with(&ACCEPTE)
+    }
+
+    #[test]
+    fn premier_plan_juste_avant_par_cas() {
+        use crate::domaine::bureau::GesteUia;
+        use crate::domaine::fenetre::IdFenetre;
+        let pp = AppelFaux::PremierPlan;
+        let pr = AppelFaux::Processus;
+        let envoi = AppelFaux::Envoi(Vec::new());
+        let agir = AppelFaux::Agir(3, GesteUia::Invoquer);
+        let lire = AppelFaux::LireFocus;
+        let arbre = AppelFaux::LireArbre(IdFenetre(1));
+        let avec = |appels: Vec<AppelFaux>| {
+            let mut b = FauxBureau::avec_appli();
+            b.appels = appels;
+            premier_plan_juste_avant(&b)
+        };
+        assert!(avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            envoi.clone()
+        ]));
+        assert!(avec(vec![pp.clone(), pr.clone(), pp.clone(), agir.clone()]));
+        assert!(avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            lire.clone(),
+            arbre.clone(),
+            pp.clone(),
+            agir.clone(),
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            envoi.clone(),
+        ]));
+        // Aucune unité.
+        assert!(!avec(vec![pp.clone(), pr.clone(), pp.clone()]));
+        // Une lecture entre la garde et l'envoi.
+        assert!(!avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            lire.clone(),
+            envoi.clone(),
+        ]));
+        // Deux relectures, ou une relecture sans lecture d'entre-deux.
+        assert!(!avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            lire.clone(),
+            pp.clone(),
+            pp.clone(),
+            envoi.clone(),
+        ]));
+        assert!(!avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            pp.clone(),
+            agir.clone(),
+        ]));
+        // Un instantané parmi les lectures d'entre-deux, ou une garde incomplète.
+        assert!(!avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            lire.clone(),
+            pr.clone(),
+            pp.clone(),
+            envoi.clone(),
+        ]));
+        assert!(!avec(vec![pr.clone(), pp.clone(), envoi.clone()]));
+        // La seconde unité sans sa garde.
+        assert!(!avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            envoi.clone(),
+            agir,
+        ]));
+        assert!(!avec(vec![envoi]));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domaine::bureau::WTS_DEVERROUILLE;
     use crate::domaine::bureau::WTS_INCONNU;
     use crate::domaine::cli::VERSION;
-    use crate::domaine::cli::essai::a;
     use crate::domaine::faux::Accord;
     use crate::domaine::faux::AppelFaux;
-    use crate::domaine::faux::DEBUT;
     use crate::domaine::faux::FauxBureau;
     use crate::domaine::faux::Reduction;
     use crate::domaine::faux::TOUJOURS;
     use crate::domaine::fenetre::essai::f;
     use crate::domaine::fenetre::essai::p;
     use crate::domaine::fenetre::essai::pp;
+    use crate::domaine::gestes::essai::appele;
+    use crate::domaine::gestes::essai::aucun_geste;
+    use crate::domaine::gestes::essai::avec_keepassxc_par_explorer;
+    use crate::domaine::gestes::essai::compte;
+    use crate::domaine::gestes::essai::ecoule;
+    use crate::domaine::gestes::essai::gestes;
+    use crate::domaine::gestes::essai::premier_plan_juste_avant;
+    use crate::domaine::gestes::essai::x;
     use crate::domaine::touches::CRAN;
     use crate::domaine::touches::NomTouche;
     use crate::domaine::touches::essai::touches;
@@ -801,45 +1000,6 @@ mod tests {
 
     /// Le début de chaque ligne du journal du faux bureau : sa date, puis sa session.
     const TETE: &str = "2026-11-22T10:20:30\tsession-essai\t";
-
-    /// `executer` sur les arguments de `s`, `pilote` en tête.
-    fn x(b: &mut FauxBureau, s: &str) -> Issue {
-        executer(&a(s), b)
-    }
-
-    /// Vrai si le faux bureau n'a reçu ni `Restaurer`, ni `Demande`, ni `Envoi`.
-    fn aucun_geste(b: &FauxBureau) -> bool {
-        gestes(b).is_empty()
-    }
-
-    /// Les `Restaurer`, `Demande` et `Envoi` reçus, dans l'ordre.
-    fn gestes(b: &FauxBureau) -> Vec<AppelFaux> {
-        b.appels
-            .iter()
-            .filter(|a| {
-                matches!(
-                    a,
-                    AppelFaux::Restaurer(_) | AppelFaux::Demande(_) | AppelFaux::Envoi(_)
-                )
-            })
-            .cloned()
-            .collect()
-    }
-
-    /// Vrai si le faux bureau a reçu un appel que `quoi` reconnaît.
-    fn appele(b: &FauxBureau, quoi: fn(&AppelFaux) -> bool) -> bool {
-        b.appels.iter().any(quoi)
-    }
-
-    /// Le nombre d'appels égaux à `appel`.
-    fn compte(b: &FauxBureau, appel: &AppelFaux) -> usize {
-        b.appels.iter().filter(|a| *a == appel).count()
-    }
-
-    /// Le temps simulé écoulé depuis le début.
-    fn ecoule(b: &FauxBureau) -> u64 {
-        b.temps - DEBUT
-    }
 
     /// Vrai si un lot envoyé porte un événement de touche.
     fn une_touche_envoyee(b: &FauxBureau) -> bool {
@@ -885,15 +1045,6 @@ mod tests {
         Issue::arret(Arret::Refus(
             "KeePassXC : touche et taper sont refusés dans cette version".into(),
         ))
-    }
-
-    /// Le poste avec explorer (50), qui a lancé KeePassXC (60), dont la fenêtre 7 est titrée.
-    fn avec_keepassxc_par_explorer() -> FauxBureau {
-        let mut b = FauxBureau::avec_appli();
-        b.processus.push(p(50, 4, "explorer.exe", Some(1)));
-        b.processus.push(p(60, 50, "KeePassXC.exe", Some(2)));
-        b.fenetres.push(f(7, 60, "Base.kdbx - KeePassXC"));
-        b
     }
 
     /// Une session verrouillée par son bureau d'entrée.
@@ -1423,7 +1574,7 @@ mod tests {
     fn modificateurs_avant_verr_maj() {
         let mut b = FauxBureau::avec_appli();
         b.touches_avant = vec![vk::MAJ_G];
-        b.verr_maj = true;
+        b.verr_maj = Some(true);
         assert_eq!(
             x(
                 &mut b,
@@ -1821,21 +1972,8 @@ mod tests {
             x(&mut b, "taper --fenetre appli-essai --texte abc").code,
             Code::Fait
         );
-        let envois: Vec<usize> = (0..b.appels.len())
-            .filter(|&i| matches!(b.appels[i], AppelFaux::Envoi(_)))
-            .collect();
-        assert_eq!(envois.len(), 3);
-        for &i in &envois {
-            assert!(
-                b.appels[..i].ends_with(&[
-                    AppelFaux::PremierPlan,
-                    AppelFaux::Processus,
-                    AppelFaux::PremierPlan
-                ]),
-                "appel {i} : {:?}",
-                &b.appels[..i]
-            );
-        }
+        assert_eq!(b.envois().len(), 3);
+        assert!(premier_plan_juste_avant(&b), "{:?}", b.appels);
     }
     #[test]
     fn la_frappe_attend_5_ms_entre_deux_unites() {
@@ -2365,7 +2503,7 @@ mod tests {
     #[test]
     fn comme_au_clavier_refuse_quand_verr_maj_est_allumee() {
         let mut b = FauxBureau::avec_appli();
-        b.verr_maj = true;
+        b.verr_maj = Some(true);
         assert_eq!(
             x(
                 &mut b,
@@ -2379,9 +2517,30 @@ mod tests {
             "touche --fenetre appli-essai barre",
         ] {
             let mut b = FauxBureau::avec_appli();
-            b.verr_maj = true;
+            b.verr_maj = Some(true);
             assert_eq!(x(&mut b, s).code, Code::Fait, "{s}");
         }
+    }
+    #[test]
+    fn verr_maj_illisible_refuse() {
+        let mut b = FauxBureau::avec_appli();
+        b.verr_maj = None;
+        assert_eq!(
+            x(
+                &mut b,
+                "taper --fenetre appli-essai --texte a --comme-au-clavier"
+            ),
+            Issue::arret(Arret::Refus("Verr. Maj illisible".into()))
+        );
+        assert!(aucun_geste(&b));
+        assert!(appele(&b, |a| *a == AppelFaux::VerrMaj));
+        let mut b = FauxBureau::avec_appli();
+        b.verr_maj = None;
+        assert_eq!(
+            x(&mut b, "taper --fenetre appli-essai --texte a").code,
+            Code::Fait
+        );
+        assert!(!appele(&b, |a| *a == AppelFaux::VerrMaj));
     }
     // Par la disposition, chaque unité passe par `lot_clavier` : Entrée et Tab sans modificateur,
     // un CRLF en une seule Entrée.

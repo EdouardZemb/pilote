@@ -3,6 +3,7 @@
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0002](0002-garde-fous-dans-le-code.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 5, 6 et 9 ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 1, 3, 5, 8, 10, 11 et 13
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
+- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée
 
 ## Contexte
 
@@ -150,8 +151,8 @@ Pour `activer`, `touche` et `taper`, dans cet ordre, une position un test :
 5. le poste verrouillé (1) ;
 6. le niveau d'intégrité, plus haut que celui de `pilote` ou illisible (1) ;
 7. une touche de modification déjà enfoncée (1) ;
-8. pour `taper --comme-au-clavier` seulement, Verr. Maj allumée (1) ; `touche barre` et `touche
-   interrogation` n'y sont pas soumis ;
+8. pour `taper --comme-au-clavier` seulement, Verr. Maj allumée, ou dont l'état ne se lit pas
+   (1) ; `touche barre` et `touche interrogation` n'y sont pas soumis ;
 9. l'activation (1 si Windows refuse le premier plan ou qu'une touche de modification reste
    enfoncée ; 3 si un envoi n'est inséré qu'en partie, après le relâchement tenté) ;
 10. le refus, puis, pour `touche` et `taper`, la règle de KeePassXC, jugés de nouveau sur W relue
@@ -424,6 +425,9 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
   d'atteindre, que la garde de l'unité a jugé ; sans lui, le bouton resterait enfoncé pour tout le
   poste, et le premier geste de la personne glisserait ; un relâchement qui partirait vers une
   fenêtre venue entre-temps relève de la fenêtre résiduelle d'une unité (« Les lots »).
+- Pour `taper --comme-au-clavier`, une Verr. Maj dont l'état ne se lit pas refuse comme une Verr.
+  Maj allumée (1, « Verr. Maj illisible ») : la couche rend l'état illisible au domaine, qui choisit
+  le sens sûr, au lieu de le lire éteinte (« Les gestes et l'ordre des gardes », position 8).
 
 ## Conséquences
 
@@ -475,6 +479,11 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   seul envoi, sans lecture du premier plan, dans l'ordre inverse, chaque bouton de son côté, 0xE8
   frappée avant une Alt ; rien ne part quand rien n'est resté enfoncé ; la commande sort en 3 en
   disant les deux insertions.
+- **Verr. Maj allumée ou illisible** (« Les gestes et l'ordre des gardes », position 8) :
+  `src/domaine/gestes.rs`, `comme_au_clavier_refuse_quand_verr_maj_est_allumee` et
+  `verr_maj_illisible_refuse` : avec `--comme-au-clavier`, une Verr. Maj allumée sort en 1, « Verr.
+  Maj est allumée », et une Verr. Maj illisible en 1, « Verr. Maj illisible », sans aucun geste ;
+  sans `--comme-au-clavier`, `taper` et `touche` passent, et l'état de Verr. Maj ne se lit pas.
 
 ## Révision
 
