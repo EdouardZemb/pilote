@@ -854,8 +854,10 @@ pub(crate) mod essai {
 
     /// Vrai si chaque `Envoi` et chaque `Agir` suit exactement `[PremierPlan, Processus,
     /// PremierPlan]`, ou `[PremierPlan, Processus, PremierPlan, <lectures sans Processus ni
-    /// PremierPlan>, PremierPlan]`, au moins une lecture entre les deux, et s'il y en a au moins un :
-    /// pour un geste sans activation ni insertion partielle, le premier plan déjà accepté.
+    /// PremierPlan>, PremierPlan]`, et s'il y en a au moins un : pour un geste sans activation ni
+    /// insertion partielle, le premier plan déjà accepté. Les lectures d'entre-deux ne portent ni
+    /// geste (`Restaurer`, `Demande`, `Envoi`, `Agir`), et il y en a au moins une qui n'est pas une
+    /// attente : une attente seule, ou un geste, n'en tiennent pas lieu.
     pub(crate) fn premier_plan_juste_avant(b: &FauxBureau) -> bool {
         let unites: Vec<usize> = (0..b.appels.len())
             .filter(|&i| matches!(b.appels[i], AppelFaux::Envoi(_) | AppelFaux::Agir(..)))
@@ -865,6 +867,8 @@ pub(crate) mod essai {
 
     /// Vrai si `avant` finit par la garde d'une unité : le premier plan accepté, puis, s'il y a
     /// des lectures d'entre-deux, une seule relecture du premier plan après elles.
+    // Le segment d'entre-deux s'arrête au premier appel, en remontant, qui n'est pas une lecture
+    // d'entre-deux : le premier plan, l'instantané ou un geste.
     fn garde_avant(avant: &[AppelFaux]) -> bool {
         const ACCEPTE: [AppelFaux; 3] = [
             AppelFaux::PremierPlan,
@@ -877,12 +881,25 @@ pub(crate) mod essai {
         let Some((AppelFaux::PremierPlan, reste)) = avant.split_last() else {
             return false;
         };
-        let lectures = reste
+        let entre_deux: Vec<&AppelFaux> = reste
             .iter()
             .rev()
-            .take_while(|a| !matches!(a, AppelFaux::PremierPlan | AppelFaux::Processus))
-            .count();
-        lectures > 0 && reste[..reste.len() - lectures].ends_with(&ACCEPTE)
+            .take_while(|a| {
+                !matches!(
+                    a,
+                    AppelFaux::PremierPlan
+                        | AppelFaux::Processus
+                        | AppelFaux::Restaurer(_)
+                        | AppelFaux::Demande(_)
+                        | AppelFaux::Envoi(_)
+                        | AppelFaux::Agir(..)
+                )
+            })
+            .collect();
+        entre_deux
+            .iter()
+            .any(|a| !matches!(a, AppelFaux::Attendre(_)))
+            && reste[..reste.len() - entre_deux.len()].ends_with(&ACCEPTE)
     }
 
     #[test]
@@ -958,6 +975,46 @@ pub(crate) mod essai {
             envoi.clone(),
         ]));
         assert!(!avec(vec![pr.clone(), pp.clone(), envoi.clone()]));
+        // Un geste ou une attente n'est pas une lecture d'entre-deux : la seconde unité n'a alors
+        // qu'une lecture du premier plan.
+        let attente = AppelFaux::Attendre(crate::domaine::bureau::Duree(5));
+        assert!(!avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            envoi.clone(),
+            attente.clone(),
+            pp.clone(),
+            envoi.clone(),
+        ]));
+        assert!(!avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            agir.clone(),
+            pp.clone(),
+            agir.clone(),
+        ]));
+        assert!(!avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            attente.clone(),
+            pp.clone(),
+            envoi.clone(),
+        ]));
+        // Une attente parmi des lectures, comme la sonde d'un arbre vide, passe.
+        assert!(avec(vec![
+            pp.clone(),
+            pr.clone(),
+            pp.clone(),
+            arbre.clone(),
+            attente,
+            arbre.clone(),
+            lire.clone(),
+            pp.clone(),
+            envoi.clone(),
+        ]));
         // La seconde unité sans sa garde.
         assert!(!avec(vec![
             pp.clone(),
@@ -2534,13 +2591,15 @@ mod tests {
         );
         assert!(aucun_geste(&b));
         assert!(appele(&b, |a| *a == AppelFaux::VerrMaj));
-        let mut b = FauxBureau::avec_appli();
-        b.verr_maj = None;
-        assert_eq!(
-            x(&mut b, "taper --fenetre appli-essai --texte a").code,
-            Code::Fait
-        );
-        assert!(!appele(&b, |a| *a == AppelFaux::VerrMaj));
+        for s in [
+            "taper --fenetre appli-essai --texte a",
+            "touche --fenetre appli-essai barre",
+        ] {
+            let mut b = FauxBureau::avec_appli();
+            b.verr_maj = None;
+            assert_eq!(x(&mut b, s).code, Code::Fait, "{s}");
+            assert!(!appele(&b, |a| *a == AppelFaux::VerrMaj), "{s}");
+        }
     }
     // Par la disposition, chaque unité passe par `lot_clavier` : Entrée et Tab sans modificateur,
     // un CRLF en une seule Entrée.

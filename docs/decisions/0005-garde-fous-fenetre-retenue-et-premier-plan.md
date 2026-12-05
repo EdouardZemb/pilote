@@ -426,8 +426,11 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
   poste, et le premier geste de la personne glisserait ; un relâchement qui partirait vers une
   fenêtre venue entre-temps relève de la fenêtre résiduelle d'une unité (« Les lots »).
 - Pour `taper --comme-au-clavier`, une Verr. Maj dont l'état ne se lit pas refuse comme une Verr.
-  Maj allumée (1, « Verr. Maj illisible ») : la couche rend l'état illisible au domaine, qui choisit
-  le sens sûr, au lieu de le lire éteinte (« Les gestes et l'ordre des gardes », position 8).
+  Maj allumée (1, « Verr. Maj illisible ») : le trait `Bureau` rend l'état illisible au domaine
+  (`None`), qui choisit le sens sûr, au lieu que la couche le lise éteinte (« Les gestes et l'ordre
+  des gardes », position 8). La couche Windows lit encore Verr. Maj sur le fil de `pilote`, une
+  lecture qui rend toujours un état ; la lecture sur un fil neuf, qui peut ne pas se faire, vient
+  avec la couche de l'automatisation, dans la même tranche.
 
 ## Conséquences
 

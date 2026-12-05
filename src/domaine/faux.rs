@@ -781,6 +781,7 @@ mod tests {
     use crate::domaine::bureau::Rect;
     use crate::domaine::element::ErreurUia;
     use crate::domaine::element::essai::vide;
+    use crate::domaine::gestes::essai::compte;
     use std::panic::AssertUnwindSafe;
     use std::panic::catch_unwind;
 
@@ -954,7 +955,9 @@ mod tests {
         assert_eq!(b.zone_cliente(IdFenetre(1)), Some(z1));
         assert_eq!(b.zone_cliente(IdFenetre(1)), Some(z2));
         assert_eq!(b.zone_cliente(IdFenetre(1)), Some(z2));
-        assert_eq!(compte_appels(&b, &AppelFaux::ZoneCliente(IdFenetre(1))), 3);
+        assert_eq!(compte(&b, &AppelFaux::ZoneCliente(IdFenetre(1))), 3);
+        b.zones.clear();
+        assert_eq!(b.zone_cliente(IdFenetre(1)), None);
     }
     #[test]
     fn ecrire_garde_le_fichier_ou_echoue() {
@@ -981,22 +984,40 @@ mod tests {
     fn vols_apres_l_arbre_le_focus_et_agir() {
         let q = pp(9, 300, vec![]);
         let w = Some(pp(1, 100, vec![]));
+        // Chaque vol vise le 2e appel de sa sorte, après deux appels de chacune des autres : un vol
+        // qui compterait les appels d'une autre sorte partirait trop tôt.
+        let autres = |b: &mut FauxBureau, sauf: u8| {
+            for _ in 0..2 {
+                if sauf != 0 {
+                    let _ = b.lire_l_arbre(IdFenetre(1));
+                }
+                if sauf != 1 {
+                    let _ = b.lire_le_focus();
+                }
+                if sauf != 2 {
+                    let _ = b.agir(3, GesteUia::Invoquer);
+                }
+            }
+        };
         let mut b = ouvert();
         b.vol_apres_l_arbre = Some((2, q.clone()));
+        autres(&mut b, 0);
         let _ = b.lire_l_arbre(IdFenetre(1));
         assert_eq!(b.premier_plan, w);
         let _ = b.lire_l_arbre(IdFenetre(1));
         assert_eq!(b.premier_plan, Some(q.clone()));
         let mut b = ouvert();
-        b.vol_apres_le_focus = Some((1, q.clone()));
-        let _ = b.lire_l_arbre(IdFenetre(1));
+        b.vol_apres_le_focus = Some((2, q.clone()));
+        autres(&mut b, 1);
+        let _ = b.lire_le_focus();
         assert_eq!(b.premier_plan, w);
         let _ = b.lire_le_focus();
         assert_eq!(b.premier_plan, Some(q.clone()));
         let mut b = ouvert();
-        b.vol_apres_agir = Some((1, q.clone()));
+        b.vol_apres_agir = Some((2, q.clone()));
+        autres(&mut b, 2);
         b.erreur_agir = Some(erreur());
-        let _ = b.lire_le_focus();
+        let _ = b.agir(3, GesteUia::Focaliser);
         assert_eq!(b.premier_plan, w);
         let _ = b.agir(3, GesteUia::Focaliser);
         assert_eq!(b.premier_plan, Some(q));
@@ -1114,10 +1135,5 @@ mod tests {
                 hauteur: 4
             })
         );
-    }
-
-    /// Le nombre d'appels égaux à `appel`.
-    fn compte_appels(b: &FauxBureau, appel: &AppelFaux) -> usize {
-        b.appels.iter().filter(|a| *a == appel).count()
     }
 }
