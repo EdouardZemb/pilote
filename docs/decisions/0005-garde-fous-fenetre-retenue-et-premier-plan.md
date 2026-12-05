@@ -103,7 +103,8 @@ des processus relu : rien de né après la retenue, aucun descendant dont le PID
   lu ; sinon, comme si le premier plan n'est pas accepté, il répond « focus hors de la fenêtre
   visée », sans nom ni valeur, avec le code 1. Limite : le contenu du cadre d'une application du
   Store est d'un processus qui n'est pas de l'arbre de P, si bien que `focus` refuse un focus dans
-  ce contenu, qu'`arbre` et `trouver` lisent ; le refus va dans le sens sûr.
+  ce contenu, que les autres lectures lisent ; le refus va dans le sens sûr, et
+  `focus_refuse_le_contenu_d_un_cadre_du_store` l'épingle.
 - `arbre`, `trouver`, `valeur` et `defilables` partent de W.
 - **Les fenêtres que W possède.** L'automatisation montre sous W, avant ses enfants ordinaires,
   chaque fenêtre que W possède, quel que soit son processus : une invite d'identifiants, une

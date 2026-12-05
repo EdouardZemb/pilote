@@ -832,6 +832,7 @@ mod tests {
             "arbre",
             "arbre --dans Rien --attendre 300",
             "trouver --nom Départ",
+            "trouver --id champ",
             "trouver --nom Rien --attendre 300",
             "valeur --id champ",
             "valeur --id champ --egale autre --attendre 300",
@@ -954,6 +955,47 @@ mod tests {
         assert_eq!(focus_lu(focus_sur(99)), hors);
         // Le témoin : un élément de W, sur le même faux.
         assert_eq!(focus_lu(focus_sur(3)).code, Code::Fait);
+    }
+
+    // La limite que dit ADR-0005 : le contenu du cadre d'une application du Store, d'un processus
+    // que W porte parmi ses enfants mais hors de l'arbre de P, se lit par `trouver`, et `focus` le
+    // refuse. Changer cette règle est un choix voulu, qui fait échouer ce test.
+    #[test]
+    fn focus_refuse_le_contenu_d_un_cadre_du_store() {
+        let cadre = || {
+            let mut b = FauxBureau::avec_appli();
+            b.fenetres[0].pids_enfants = vec![400];
+            b.processus.push(p(400, 0, "contenu.exe", Some(7)));
+            for a in &mut b.arbres {
+                a.push(ElementLu {
+                    fenetre: true,
+                    pid: 400,
+                    ..e(Some(1), FENETRE, "Contenu")
+                });
+                let i = a.len() - 1;
+                a.push(ElementLu {
+                    pid: 400,
+                    ..e(Some(i), 50_000, "Calc")
+                });
+            }
+            b
+        };
+        let mut b = cadre();
+        assert_eq!(
+            x(&mut b, "trouver --fenetre appli-essai --nom Calc"),
+            Issue::fait(vec!["[Button] <Calc> rang=1".into()])
+        );
+        let mut b = cadre();
+        let calc = b.arbres[0].len() - 1;
+        b.focus = VecDeque::from([Ok(Some(FocusLu {
+            pid: 400,
+            motdepasse: false,
+            indice: Some(calc),
+        }))]);
+        assert_eq!(
+            x(&mut b, "focus --fenetre appli-essai"),
+            refus("focus hors de la fenêtre visée")
+        );
     }
 
     #[test]
