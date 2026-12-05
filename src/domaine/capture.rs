@@ -13,12 +13,10 @@ use crate::domaine::bureau::Bureau;
 use crate::domaine::bureau::Image;
 use crate::domaine::bureau::Rect;
 use crate::domaine::cli::Cible;
-use crate::domaine::fenetre::retenir;
 use crate::domaine::gestes::Suivi;
 use crate::domaine::gestes::echec_systeme;
-use crate::domaine::gestes::lire_fenetres_et_processus;
 use crate::domaine::lectures::REPONSE_MAX;
-use crate::domaine::processus::sans_exe;
+use crate::domaine::lectures::retenir_la_fenetre;
 use crate::domaine::refus::keepassxc_dans;
 use crate::domaine::sortie::Arret;
 use crate::domaine::sortie::Issue;
@@ -131,9 +129,7 @@ pub(crate) fn capturer(
     s: &mut Suivi,
     b: &mut dyn Bureau,
 ) -> Result<Issue, Arret> {
-    let (fenetres, tous) = lire_fenetres_et_processus(b)?;
-    let r = retenir(cible, &fenetres, &tous)?;
-    s.processus = Some(sans_exe(&r.processus.nom).to_string());
+    let (r, tous) = retenir_la_fenetre(cible, s, b)?;
     let w = r.fenetre.id;
     if keepassxc_dans(&r.fenetre, &tous) {
         return Err(Arret::Refus(KEEPASSXC.into()));
@@ -177,7 +173,6 @@ pub(crate) fn capturer(
 mod tests {
     use super::*;
     use crate::domaine::bureau::ErreurSysteme;
-    use crate::domaine::bureau::Rect;
     use crate::domaine::faux::AppelFaux;
     use crate::domaine::faux::FauxBureau;
     use crate::domaine::faux::Reduction;
@@ -282,6 +277,47 @@ mod tests {
     }
 
     #[test]
+    fn rognage_coupe_a_la_fenetre() {
+        // Une image plus large que la fenêtre (6 colonnes sur 10) ne rend que la fenêtre : le cadre
+        // de DWM se coupe à elle, et, sans cadre, l'image aussi.
+        let mut i = image_d_essai();
+        i.fenetre.largeur = 6;
+        let r = rogner(&i).unwrap();
+        assert_eq!((r.largeur, r.hauteur, r.rgb.len()), (5, 7, 5 * 7 * 3));
+        let a = (3 * 5 + 1) * 3;
+        assert_eq!(&r.rgb[a..a + 3], &[255, 0, 0]);
+        i.cadre = None;
+        let r = rogner(&i).unwrap();
+        assert_eq!((r.largeur, r.hauteur, r.rgb.len()), (6, 8, 6 * 8 * 3));
+        // Une fenêtre à gauche de l'écran principal, en coordonnées négatives.
+        let mut i = image_d_essai();
+        i.fenetre.x = -100;
+        i.cadre = Some(Rect {
+            x: -99,
+            y: 100,
+            largeur: 8,
+            hauteur: 7,
+        });
+        i.client = Some(Rect {
+            x: -98,
+            y: 102,
+            largeur: 6,
+            hauteur: 4,
+        });
+        let r = rogner(&i).unwrap();
+        assert_eq!((r.largeur, r.hauteur), (8, 7));
+        assert_eq!(
+            r.zone,
+            Some(Rect {
+                x: 1,
+                y: 2,
+                largeur: 6,
+                hauteur: 4
+            })
+        );
+    }
+
+    #[test]
     fn sans_cadre_l_image_entiere() {
         let mut i = image_d_essai();
         i.cadre = None;
@@ -316,13 +352,14 @@ mod tests {
         i.hauteur = 0;
         i.bgra.clear();
         assert_eq!(rogner(&i), vide);
-        // Un cadre hors de la fenêtre, ou qui la touche sans la couvrir.
-        for (x, y) in [(200, 100), (110, 100), (101, 108), (90, 100)] {
+        // Un cadre hors de la fenêtre, ou qui la touche sans la couvrir : au-delà, à droite, en
+        // bas, ou finissant juste à son bord gauche.
+        for (x, y, largeur) in [(200, 100, 8), (110, 100, 8), (101, 108, 8), (90, 100, 10)] {
             let mut i = image_d_essai();
             i.cadre = Some(Rect {
                 x,
                 y,
-                largeur: if x == 90 { 10 } else { 8 },
+                largeur,
                 hauteur: 7,
             });
             assert_eq!(rogner(&i), vide, "cadre à ({x}, {y})");
@@ -382,10 +419,12 @@ mod tests {
             png(&rogner(&image_d_essai()).unwrap()).unwrap()
         );
         assert!(aucun_geste(&b));
-        // Une capture ne prend ni le verrou, ni le poste, ni le niveau.
+        // Une capture ne prend ni le verrou, ni le poste, ni le niveau, et n'ouvre pas
+        // l'automatisation.
         assert!(!appele(&b, |a| matches!(
             a,
-            AppelFaux::PrendreVerrou(_)
+            AppelFaux::OuvrirUia(_)
+                | AppelFaux::PrendreVerrou(_)
                 | AppelFaux::EtatSession
                 | AppelFaux::Niveau(_)
                 | AppelFaux::TouchesEnfoncees

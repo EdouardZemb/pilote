@@ -231,8 +231,8 @@ pub(crate) fn ligne(
 }
 
 /// La fenêtre retenue pour `cible`, et l'instantané des processus lu avec elle ; le journal nomme
-/// son processus.
-fn retenir_la_fenetre(
+/// son processus. `capture` la reprend.
+pub(crate) fn retenir_la_fenetre(
     cible: &Cible,
     s: &mut Suivi,
     b: &mut dyn Bureau,

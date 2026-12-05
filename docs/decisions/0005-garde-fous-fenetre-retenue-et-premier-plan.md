@@ -3,7 +3,7 @@
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0002](0002-garde-fous-dans-le-code.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 5, 6 et 9 ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 1, 3, 5, 8, 10, 11 et 13
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
-- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire refusée, le PNG écrit après les jugements, à la place d'un fichier existant
+- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant
 
 ## Contexte
 
@@ -599,12 +599,14 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `capture_ecrit_le_png_et_dit_sa_ligne`, `keepassxc_par_explorer_refuse_la_capture`,
   `capture_refuse_une_fenetre_reduite`, `capture_sans_dpi_par_ecran_sort_en_3`,
   `capture_d_un_hote_qui_ne_repond_pas_sort_en_3`, `capture_echouee_dit_le_systeme`,
-  `rognage_garde_le_cadre_dwm`, `rognage_coupe_ce_qui_deborde`, `sans_cadre_l_image_entiere`,
+  `rognage_garde_le_cadre_dwm`, `rognage_coupe_ce_qui_deborde`, `rognage_coupe_a_la_fenetre`,
+  `sans_cadre_l_image_entiere`,
   `capture_vide_sort_en_3`, `capture_vide_n_ecrit_rien`, `capture_noire_sort_en_3`,
   `noire_se_juge_sur_le_rgb`, `png_sans_alpha` et `capture_dans_un_dossier_absent_sort_en_64` :
   KeePassXC (P ou une fenêtre enfant de W), la fenêtre réduite, la sensibilité au DPI et la
   réponse de W, dans cet ordre, refusent ou échouent sans capturer ni écrire ; une capture ne
-  prend ni le verrou, ni le poste, ni le niveau, ni les touches, et n'agit pas ; l'image se rogne
+  prend ni le verrou, ni le poste, ni le niveau, ni les touches, n'ouvre pas l'automatisation et
+  n'agit pas ; une image plus grande que la fenêtre ne rend que la fenêtre ; l'image se rogne
   au cadre de DWM, coupé à la fenêtre et à l'image, ou reste entière ; vide ou toute noire, rien ne
   s'écrit ; le PNG écrit est RGB, 8 bits, fini ; une écriture ratée sort en 64. Le domaine ne sait
   rien du fichier : l'écrasement d'un fichier existant est celui de la couche Windows, qu'un essai
