@@ -996,6 +996,8 @@ mod tests {
             x(&mut b, "focus --fenetre appli-essai"),
             refus("focus hors de la fenêtre visée")
         );
+        // Le refus vient du focus lu, non du premier plan.
+        assert!(appele(&b, |a| matches!(a, AppelFaux::LireFocus)));
     }
 
     #[test]
