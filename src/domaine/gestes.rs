@@ -21,6 +21,7 @@ use crate::domaine::bureau::EtatVerrou;
 use crate::domaine::bureau::Evenement;
 use crate::domaine::bureau::WTS_ACTIF;
 use crate::domaine::bureau::WTS_VERROUILLE;
+use crate::domaine::capture::capturer;
 use crate::domaine::cli::Cible;
 use crate::domaine::cli::Commande;
 use crate::domaine::cli::Source;
@@ -69,6 +70,7 @@ use crate::domaine::touches::vk;
 use std::ffi::OsString;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
+use std::path::PathBuf;
 
 /// Le délai d'attente du verrou des gestes.
 pub const ATTENTE_DU_VERROU: Duree = Duree(5_000);
@@ -121,6 +123,8 @@ enum Travail {
     /// `focus`, `arbre`, `trouver`, `valeur` ou `defilables` : une lecture, sans verrou ni
     /// activation.
     Lecture(Lecture),
+    /// `capture` : la fenêtre visée et le fichier du PNG, sans verrou ni activation.
+    Capture { cible: Cible, sortie: PathBuf },
     /// Une sous-commande que clap accepte et que la tranche ne livre pas, par son nom : une
     /// commande valide, qui exige le journal avant de sortir en 64 (ADR-0006, « L'analyse »).
     PasEncoreLivree(&'static str),
@@ -329,8 +333,8 @@ pub fn executer(args: &[OsString], b: &mut dyn Bureau) -> Issue {
 }
 
 /// Le corps d'`executer`, hors du journal final : l'analyse, puis le journal, qu'exige toute
-/// commande valide, puis son travail : `fenetres`, un geste, une lecture (`lectures::lire`), ou le
-/// 64 d'une sous-commande pas encore livrée.
+/// commande valide, puis son travail : `fenetres`, un geste, une lecture (`lectures::lire`), une
+/// capture (`capture::capturer`), ou le 64 d'une sous-commande pas encore livrée.
 fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
     // 1. L'analyse (ADR-0006, « L'analyse ») : clap, les touches de `touche`, le texte de
     // `taper`. Rien n'y lit une fenêtre, et son refus garde son code, que le journal s'ouvre ou
@@ -349,6 +353,7 @@ fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
         Travail::Lister => lister_les_fenetres(b),
         Travail::Geste { cible, frappe } => geste(&cible, frappe.as_ref(), s, b),
         Travail::Lecture(l) => lire(&l, s, b),
+        Travail::Capture { cible, sortie } => capturer(&cible, &sortie, s, b),
         // Une sous-commande pas encore livrée : 64, le journal ouvert, qui reçoit sa ligne.
         Travail::PasEncoreLivree(nom) => Err(Arret::Usage(format!("pas encore livrée : {nom}"))),
     };
@@ -466,6 +471,7 @@ fn analyser_le_travail(
             }))
         }
         Commande::Defilables(cible) => Ok(Travail::Lecture(Lecture::Defilables(cible))),
+        Commande::Capture { cible, sortie } => Ok(Travail::Capture { cible, sortie }),
         autre => Ok(Travail::PasEncoreLivree(autre.nom())),
     }
 }

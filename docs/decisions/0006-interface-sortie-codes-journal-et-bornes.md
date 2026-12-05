@@ -3,7 +3,7 @@
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0004](0004-interface-sortie-codes-et-selecteur.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 7, 8, 11 et 12, et ce que la décision 5 dit des candidates ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 4, 6 et 7, et, pour la frappe par la disposition du clavier, 2 et 9
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
-- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1 ; les sorties des lectures, la ligne d'un élément et ses clés dans leur ordre ; l'échéance unique de l'attente et le document de la page ; les codes et les messages des lectures ; « pas encore livrée » réservé aux sous-commandes de la tranche 3
+- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1 ; les sorties des lectures, la ligne d'un élément et ses clés dans leur ordre ; l'échéance unique de l'attente et le document de la page ; les codes et les messages des lectures ; « pas encore livrée » réservé aux sous-commandes de la tranche 3 ; la ligne `[Capture]` et ses clés, les codes et les messages de la capture
 
 ## Contexte
 
@@ -45,7 +45,7 @@ L'option 4.
   `acces`, `annonce` (`polite` ou `assertive`), `etat` (une liste, séparée par des virgules, parmi
   `coche`, `decoche`, `indetermine`, `choisi`, `inactif`, `deplie`, `replie`, `lecture-seule`),
   `dans`, `rang`, `motdepasse=oui` (qui remplace la valeur), `processus`, `pid`,
-  `premier-plan=oui`.
+  `premier-plan=oui`, `largeur`, `hauteur`, `zone-cliente`.
 - `arbre` indente ses lignes dans l'ordre du document, et dit le réglage d'annonce d'un élément qui
   en porte un (`annonce=polite`). `focus` et `trouver` disent le groupe qui contient l'élément
   (`dans=<nom>`) : trois boutons « Toutes » de trois groupes s'y distinguent.
@@ -98,15 +98,21 @@ entre chevrons. `--nom` et `--titre` reçoivent le texte brut, sans échappement
   qu'horizontalement y paraît, alors que `defiler` n'agit qu'à la verticale et le refuse en 3
   (« Les gestes de l'automatisation »).
 
+**La sortie de la capture.** `capture` écrit une seule ligne, `[Capture] <chemin> largeur=<l>
+hauteur=<h> zone-cliente=<x>,<y>,<l>,<h>` : le chemin que nomme `--sortie`, échappé comme un nom ;
+la taille de l'image rognée, en pixels physiques ; la zone cliente, relative au coin haut gauche de
+l'image rognée, sans la clé si elle ne se lit pas
+([ADR-0005](0005-garde-fous-fenetre-retenue-et-premier-plan.md), « Les captures »).
+
 ### Les codes de sortie
 
 | Code | Sens |
 |---|---|
 | 0 | fait |
-| 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; point de clic ou de molette hors de la fenêtre retenue ; les refus de KeePassXC pour `taper` et `touche` ; `valeur` sur un champ de mot de passe ; fenêtre réduite pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée ou illisible |
+| 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; point de clic ou de molette hors de la fenêtre retenue ; les refus de KeePassXC pour `taper` et `touche` ; `valeur` sur un champ de mot de passe ; fenêtre réduite ou de KeePassXC pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée ou illisible |
 | 2 | introuvable : fenêtre ou élément, ou plusieurs candidats sans `--titre`, `--pid` ou `--rang`, ou aucun au rang ; la fenêtre retenue disparue après l'activation ; l'élément focalisé qui ne répond pas au sélecteur de `focus` ; aucun élément pour `arbre --dans` ; la valeur qui diffère de `--egale`, avec ou sans `--attendre` ; l'élément disparu ; avec `--attendre`, rien de trouvé dans le délai |
-| 3 | le geste a échoué : l'élément n'offre pas le geste demandé (le motif Value pour `valeur`), l'élément inactif ou qui refuse le geste, la fenêtre qui ne répond pas, une capture toute noire, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
-| 64 | usage : une option inconnue, manquante ou mal formée, une valeur hors de ses bornes, une touche inconnue, un texte illisible, vide, trop long ou qui porte un caractère de contrôle, un fichier ou une entrée standard illisibles, un type inconnu, un sélecteur vide, `--rang` pour `focus`, une sous-commande pas encore livrée |
+| 3 | le geste a échoué : l'élément n'offre pas le geste demandé (le motif Value pour `valeur`), l'élément inactif ou qui refuse le geste, la fenêtre qui ne répond pas, une capture vide ou toute noire, `pilote` qui n'est pas sensible au DPI pour une capture, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
+| 64 | usage : une option inconnue, manquante ou mal formée, une valeur hors de ses bornes, une touche inconnue, un texte illisible, vide, trop long ou qui porte un caractère de contrôle, un fichier ou une entrée standard illisibles, un type inconnu, un sélecteur vide, `--rang` pour `focus`, un fichier non écrit pour `capture`, une sous-commande pas encore livrée |
 
 Une erreur d'usage que l'analyse des arguments rendrait en 2 sort en 64. Chaque refus dit sa raison,
 et chaque essai d'un refus vérifie ce message, pas seulement le code.
@@ -151,6 +157,12 @@ Les messages que les tests vérifient, mot pour mot :
 | 3 | `échec du système : l'élément est inactif` |
 | 3 | `échec du système : l'élément refuse le geste` |
 | 3 | `échec du système : l'élément n'offre pas le motif Value` |
+| 1 | `capture refusée : fenêtre de KeePassXC` |
+| 1 | `capture refusée : fenêtre réduite` |
+| 3 | `échec du système : pilote n'est pas sensible au DPI` |
+| 3 | `échec du système : capture vide` |
+| 3 | `échec du système : capture toute noire` |
+| 64 | `fichier non écrit : <chemin>` |
 | 0 | `arbre coupé : <max> lignes sur <n>` (sur la sortie d'erreur) |
 | 64 | `pas encore livrée : <sous-commande>` |
 | 64 | `texte illisible : ni UTF-8 ni UTF-16 à BOM` |
@@ -442,6 +454,10 @@ exécution.
   geste, le motif Value absent ; au 64, le type inconnu, le sélecteur vide et `focus --rang` ; au 0,
   l'arbre coupé (« Les codes de sortie », « Les messages »). « valeur non rendue » ne se confond pas
   avec « valeur refusée : <arg> », le 64 de `clap`.
+- `capture` écrit la ligne `[Capture]`, avec `largeur`, `hauteur` et `zone-cliente` (« La
+  sortie ») ; au 1, la capture d'une fenêtre de KeePassXC ; au 3, la capture vide et `pilote` qui
+  n'est pas sensible au DPI ; au 64, le fichier non écrit (« Les codes de sortie », « Les
+  messages »).
 - « Pas encore livrée » ne vaudra plus, au terme de la tranche, que pour `taille`, `lancer`,
   `fermer`, `nettoyer` et `annonces` (« L'analyse »).
 
@@ -541,6 +557,13 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
 - **« Pas encore livrée »** (« L'analyse ») : `src/domaine/gestes.rs`,
   `sous_commande_pas_encore_livree_sort_en_64` et `pas_encore_livree_exige_le_journal`, sur
   `fermer` : 64, le journal exigé avant, et sa ligne.
+- **La sortie, les codes et les messages de la capture** (« La sortie », « Les codes de sortie »,
+  « Les messages ») : `src/domaine/capture.rs`, `capture_ecrit_le_png_et_dit_sa_ligne`,
+  `keepassxc_par_explorer_refuse_la_capture`, `capture_refuse_une_fenetre_reduite`,
+  `capture_sans_dpi_par_ecran_sort_en_3`, `capture_vide_sort_en_3`, `capture_vide_n_ecrit_rien`,
+  `capture_noire_sort_en_3` et `capture_dans_un_dossier_absent_sort_en_64` : la ligne `[Capture]`,
+  son chemin échappé, ses clés dans leur ordre, sans `zone-cliente` quand elle ne se lit pas, et
+  chaque message de la capture, mot pour mot, à son code.
 
 ## Révision
 

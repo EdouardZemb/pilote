@@ -10,6 +10,7 @@
 //! (`std :: fs`) : la relecture du code du domaine les ferme.
 
 pub mod bureau;
+pub mod capture;
 pub mod cli;
 pub mod element;
 #[cfg(test)]
