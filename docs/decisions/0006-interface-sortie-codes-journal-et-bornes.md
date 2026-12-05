@@ -3,7 +3,7 @@
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0004](0004-interface-sortie-codes-et-selecteur.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 7, 8, 11 et 12, et ce que la décision 5 dit des candidates ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 4, 6 et 7, et, pour la frappe par la disposition du clavier, 2 et 9
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
-- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1
+- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1 ; les sorties des lectures, la ligne d'un élément et ses clés dans leur ordre ; l'échéance unique de l'attente et le document de la page ; les codes et les messages des lectures ; « pas encore livrée » réservé aux sous-commandes de la tranche 3
 
 ## Contexte
 
@@ -72,15 +72,39 @@ entre chevrons. `--nom` et `--titre` reçoivent le texte brut, sans échappement
   premier plan.
 - `touche` et `taper` n'écrivent rien sur la sortie standard.
 
+**Les sorties des lectures.**
+
+- La ligne d'un élément : `[<Type>] <nom>`, puis, dans cet ordre, `id`, `classe`, `valeur` ou
+  `motdepasse=oui`, `raccourci`, `acces`, `annonce`, `etat`, `dans`, `rang`. Un nom vide n'a pas de
+  chevrons ; un `id`, une `classe`, un `raccourci` ou un `acces` vides n'ont pas leur clé.
+  `valeur` ne paraît que pour un élément qui offre le motif Value, `valeur=""` s'il est vide ;
+  `motdepasse=oui` la remplace pour un élément marqué en cache, marqué au moment de lire sa valeur,
+  ou, pour `focus`, marqué dans le focus lu
+  ([ADR-0005](0005-garde-fous-fenetre-retenue-et-premier-plan.md), « Les valeurs secrètes ne
+  sortent jamais »). `annonce` vaut `polite` ou `assertive`, absente sinon ; `etat` suit l'ordre de
+  la liste des clés, `coche`, `decoche` ou `indetermine`, puis `choisi`, `inactif`, `deplie` ou
+  `replie`, `lecture-seule`, absent s'il n'y en a aucun.
+- `focus`, `trouver`, `valeur` et `defilables` portent `dans` ; `trouver` porte aussi `rang`, le
+  rang de l'élément parmi les candidats ; `arbre` ne porte ni l'un ni l'autre.
+- `arbre` commence par la ligne de W, puis écrit chaque élément non écarté, en ordre de document,
+  indenté de deux espaces par niveau. `--max` compte ses lignes : un arbre coupé sort en 0, avec
+  « arbre coupé : <max> lignes sur <n> » sur la sortie d'erreur, et rien ne se lit des lignes
+  coupées. `arbre --dans <nom>` montre les sous-arbres les plus extérieurs dont la racine porte ce
+  nom (hors W, `Window` et `Document`, comme `--dans` du sélecteur), chacun indenté depuis sa
+  racine ; aucun sort en 2.
+- `trouver` écrit une ligne par candidat, ou la seule du rang de `--rang` ; `focus` et `valeur`, la
+  seule ligne de leur élément ; `defilables`, une ligne par élément non écarté qui défile dans un
+  sens au moins, W exclue, comme des candidats du sélecteur.
+
 ### Les codes de sortie
 
 | Code | Sens |
 |---|---|
 | 0 | fait |
 | 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; point de clic ou de molette hors de la fenêtre retenue ; les refus de KeePassXC pour `taper` et `touche` ; `valeur` sur un champ de mot de passe ; fenêtre réduite pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée ou illisible |
-| 2 | introuvable : fenêtre ou élément, ou plusieurs candidats sans `--titre`, `--pid` ou `--rang` ; la fenêtre retenue disparue après l'activation ; avec `--attendre`, rien de trouvé dans le délai |
-| 3 | le geste a échoué : l'élément n'offre pas le geste demandé, une capture toute noire, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
-| 64 | usage : une option inconnue, manquante ou mal formée, une valeur hors de ses bornes, une touche inconnue, un texte illisible, vide, trop long ou qui porte un caractère de contrôle, un fichier ou une entrée standard illisibles, une sous-commande pas encore livrée |
+| 2 | introuvable : fenêtre ou élément, ou plusieurs candidats sans `--titre`, `--pid` ou `--rang`, ou aucun au rang ; la fenêtre retenue disparue après l'activation ; l'élément focalisé qui ne répond pas au sélecteur de `focus` ; aucun élément pour `arbre --dans` ; la valeur qui diffère de `--egale`, avec ou sans `--attendre` ; l'élément disparu ; avec `--attendre`, rien de trouvé dans le délai |
+| 3 | le geste a échoué : l'élément n'offre pas le geste demandé (le motif Value pour `valeur`), l'élément inactif ou qui refuse le geste, la fenêtre qui ne répond pas, une capture toute noire, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
+| 64 | usage : une option inconnue, manquante ou mal formée, une valeur hors de ses bornes, une touche inconnue, un texte illisible, vide, trop long ou qui porte un caractère de contrôle, un fichier ou une entrée standard illisibles, un type inconnu, un sélecteur vide, `--rang` pour `focus`, une sous-commande pas encore livrée |
 
 Une erreur d'usage que l'analyse des arguments rendrait en 2 sort en 64. Chaque refus dit sa raison,
 et chaque essai d'un refus vérifie ce message, pas seulement le code.
@@ -109,6 +133,23 @@ Les messages que les tests vérifient, mot pour mot :
 | 1 | `Verr. Maj illisible` |
 | 1 | `KeePassXC : touche et taper sont refusés dans cette version` |
 | 1 | `journal inaccessible : ouvert dans une autre application ?` |
+| 64 | `type inconnu : <type>` |
+| 64 | `sélecteur vide : --nom, --contient, --type, --id, --classe ou --dans` |
+| 1 | `focus hors de la fenêtre visée` |
+| 1 | `valeur non rendue : champ de mot de passe` |
+| 2 | `aucun élément ne répond au sélecteur` |
+| 2 | `plusieurs éléments répondent au sélecteur : <n> ; --rang départage` |
+| 2 | `aucun élément au rang <r> : <n> candidats` |
+| 2 | `l'élément focalisé ne répond pas au sélecteur` |
+| 2 | `aucun élément « <nom> » pour --dans` |
+| 2 | `la valeur diffère de « <texte> »` |
+| 2 | `l'élément a disparu` |
+| 3 | `échec du système : la fenêtre ne répond pas` |
+| 3 | `échec du système : délai de l'automatisation dépassé` |
+| 3 | `échec du système : l'élément est inactif` |
+| 3 | `échec du système : l'élément refuse le geste` |
+| 3 | `échec du système : l'élément n'offre pas le motif Value` |
+| 0 | `arbre coupé : <max> lignes sur <n>` (sur la sortie d'erreur) |
 | 64 | `pas encore livrée : <sous-commande>` |
 | 64 | `texte illisible : ni UTF-8 ni UTF-16 à BOM` |
 | 64 | `texte trop long : <n> caractères, 10000 au plus` |
@@ -154,7 +195,12 @@ Les messages que les tests vérifient, mot pour mot :
   en 64, « sous-commande manquante ».
 - Une sous-commande que `clap` accepte et que la version ne livre pas encore est une commande
   valide : elle exige le journal, comme toute commande valide (1 sinon), puis sort en 64, « pas
-  encore livrée : <sous-commande> », avec sa ligne au journal.
+  encore livrée : <sous-commande> », avec sa ligne au journal. Au terme de la tranche 2, cela ne
+  vaudra plus que pour les sous-commandes de la tranche 3, `taille`, `lancer`, `fermer`, `nettoyer`
+  et `annonces` ; les lectures `focus`, `arbre`, `trouver`, `valeur` et `defilables` sont livrées.
+- Pour `focus` et `trouver`, le sélecteur se juge à l'analyse (le type inconnu, en 64), et `focus`
+  refuse `--rang` d'abord (64) ; pour `valeur`, le sélecteur vide sort aussi en 64 (« Le
+  sélecteur »).
 
 ### Le journal, vu de la session
 
@@ -229,8 +275,25 @@ trouver ce qu'il attend, au plus ce délai : une session ne peut pas dormir entr
 - `focus` accepte les options du sélecteur, et attend que l'élément focalisé y réponde, ou, sans
   elles, que le focus soit dans W.
 - `arbre` attend le groupe de `--dans`, ou un document non vide.
-- Toute sous-commande qui lit l'arbre ou le focus sonde jusqu'à 2 s un document encore vide, même
-  sans `--attendre`, par une seule fonction du domaine.
+- **Le document vide.** Un arbre est vide si le `Document` de la page, le premier en ordre de
+  document qui n'a aucun ancêtre `Document` ni d'ancêtre `Window` autre que W (un dialogue que W
+  possède passe avant la page), n'a aucun enfant, ou si aucun de ses éléments n'est d'un type hors
+  de `Window`, `Pane` et `TitleBar`, le sous-arbre d'une `TitleBar` ne comptant pas ; un élément
+  écarté n'y compte jamais. Un `Document` vide sous celui de la page (un `iframe` vide) ne rend pas
+  l'arbre vide.
+- **Une seule échéance** borne la commande : `max(2 000 ms, --attendre)`, comptée depuis sa
+  première lecture de l'arbre, et, pour `focus`, dont le premier essai peut refuser le premier plan
+  avant toute lecture, depuis ce premier essai. Une seule fonction du domaine relit l'arbre toutes
+  les 100 ms tant qu'il est vide et que l'échéance n'est pas passée, puis rend ce qu'elle a lu,
+  vide ou non, même sans `--attendre`.
+- **Les reprises.** `--attendre` rejoue ensuite, toutes les 100 ms, tant que `--attendre` ne s'est
+  pas écoulé depuis la même première lecture, les seuls jugements qui peuvent changer : aucun
+  élément, aucun élément au rang, l'élément focalisé qui ne répond pas, le focus hors de la
+  fenêtre visée, la valeur qui diffère, le groupe de `arbre --dans` absent. Chaque reprise relit
+  l'arbre par la même fonction, bornée à la même échéance, et la dernière attente s'arrête à
+  l'échéance : la commande ne dure jamais plus qu'elle, au temps d'une lecture près. L'ambiguïté,
+  le mot de passe, le motif absent et l'élément disparu arrêtent tout de suite. À la borne, l'arrêt
+  est le dernier jugement.
 
 ### Les gestes de l'automatisation
 
@@ -238,8 +301,9 @@ trouver ce qu'il attend, au plus ce délai : une session ne peut pas dormir entr
 au plus 2 s), et ne bascule une seconde fois que si l'état a changé sans être coché, au plus deux
 bascules, sinon 3 ; il choisit (SelectionItem), puis sonde de même ; il ne fait rien d'un élément
 déjà coché ou choisi. `valeur` lit le motif Value et refuse un champ de mot de passe (1). Un élément
-qui n'offre pas le motif fait sortir en 3. `arbre` montre tous les éléments de la vue de contrôle ;
-`--max` compte des lignes, et un arbre coupé le dit sur la sortie d'erreur.
+qui n'offre pas le motif fait sortir en 3. `arbre` montre tous les éléments de la vue de contrôle
+qui ne sont pas écartés ; `--max` compte des lignes, et un arbre coupé le dit sur la sortie
+d'erreur.
 
 ### Les bornes
 
@@ -358,6 +422,24 @@ exécution.
   coin haut gauche de la zone cliente ; un `--crans` positif tourne vers le haut (« Les bornes »).
 - Avec `--comme-au-clavier`, une Verr. Maj dont l'état ne se lit pas sort en 1, « Verr. Maj
   illisible » (« Les codes de sortie », « Les messages »).
+- La ligne d'un élément a ses clés dans un ordre fixe ; `motdepasse=oui` remplace la valeur d'un
+  élément marqué en cache, au moment de lire sa valeur ou dans le focus lu ; `arbre` commence par
+  la ligne de W et indente de deux espaces par niveau ; `focus`, `trouver`, `valeur` et
+  `defilables` portent `dans`, `trouver` seul `rang` ; un arbre coupé sort en 0 et le dit sur la
+  sortie d'erreur ; `arbre --dans` montre les sous-arbres les plus extérieurs (« La sortie »).
+- La sonde du document vide et les reprises de `--attendre` partagent une seule échéance,
+  `max(2 s, --attendre)`, comptée depuis la première lecture, et non plus « au plus ce délai »
+  chacune ; le document vide est celui de la page, le plus extérieur ; seuls les jugements qui
+  peuvent changer se rejouent (« L'attente »).
+- Les codes et les messages des lectures : au 1, le focus hors de la fenêtre visée et la valeur
+  non rendue d'un mot de passe ; au 2, l'élément focalisé qui ne répond pas, aucun élément pour
+  `arbre --dans`, la valeur qui diffère, avec ou sans `--attendre`, et l'élément disparu ; au 3, la
+  fenêtre qui ne répond pas, le délai de l'automatisation, l'élément inactif ou qui refuse le
+  geste, le motif Value absent ; au 64, le type inconnu, le sélecteur vide et `focus --rang` ; au 0,
+  l'arbre coupé (« Les codes de sortie », « Les messages »). « valeur non rendue » ne se confond pas
+  avec « valeur refusée : <arg> », le 64 de `clap`.
+- « Pas encore livrée » ne vaudra plus, au terme de la tranche, que pour `taille`, `lancer`,
+  `fermer`, `nettoyer` et `annonces` (« L'analyse »).
 
 ## Conséquences
 
@@ -422,6 +504,39 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
 - **Verr. Maj illisible** (« Les codes de sortie », « Les messages ») : `src/domaine/gestes.rs`,
   `verr_maj_illisible_refuse` : avec `--comme-au-clavier`, 1 et « Verr. Maj illisible », mot pour
   mot, sans aucun geste.
+- **La ligne d'un élément** (« La sortie ») : `src/domaine/element.rs`,
+  `ligne_d_element_dans_l_ordre_des_cles`, `valeur_suit_la_classe`, `motdepasse_remplace_la_valeur`,
+  `nom_vide_sans_chevrons_et_annonce_assertive` et `etats_dans_l_ordre` : l'ordre des clés, la
+  valeur pour le seul motif Value, `valeur=""`, `motdepasse=oui` à sa place, le nom vide sans
+  chevrons, l'annonce et les états dans leur ordre.
+- **Les sorties des lectures** (« La sortie ») : `src/domaine/lectures.rs`,
+  `arbre_rend_les_lignes_indentees`, `arbre_coupe_le_dit_sur_la_sortie_d_erreur`,
+  `arbre_dans_un_groupe`, `focus_rend_l_element_focalise`,
+  `trouver_liste_les_candidats_avec_leur_rang`, `trouver_rang_rien_et_tout`,
+  `valeur_rend_la_ligne_de_l_element`, `defilables_liste_ce_qui_defile` et
+  `lecture_ecrit_sa_ligne_au_journal` : `arbre` commence par W et indente de deux espaces, sans
+  `dans` ni `rang` ; coupé, il sort en 0 et le dit, sans rien lire des lignes coupées ; `--dans`
+  montre les sous-arbres les plus extérieurs ; `focus`, `trouver`, `valeur` et `defilables` portent
+  `dans`, `trouver` son rang ; chaque lecture a sa ligne au journal.
+- **L'attente** (« L'attente ») : `src/domaine/lectures.rs`, `lecture_sonde_un_document_vide`,
+  `document_vide_rend_ce_qu_il_a_apres_2_s`, `trouver_sur_un_document_vide_tient_sa_borne`,
+  `trouver_attend_un_element_qui_arrive`, `focus_avec_selecteur_et_attente`,
+  `ambiguite_ne_s_attend_pas`, `rejoue_et_arrete_selon_l_attente`, `attente_courte_rejoue_une_fois`
+  et `valeur_egale` ; `src/domaine/element.rs`, `document_vide_regle` : le document vide se sonde
+  toutes les 100 ms, 2 s au plus sans `--attendre` plus long, puis rend ce qu'il a lu ; l'échéance
+  unique borne sonde et reprises, la dernière attente s'arrêtant à elle ; seuls les jugements qui
+  peuvent changer se rejouent, l'ambiguïté, le mot de passe, le motif absent et l'élément disparu
+  arrêtent tout de suite.
+- **Les codes et les messages des lectures** (« Les codes de sortie », « Les messages ») :
+  `src/domaine/lectures.rs`, `focus_hors_de_la_fenetre_visee_sort_en_1`,
+  `valeur_refuse_un_mot_de_passe_meme_avec_egale`, `focus_avec_selecteur_et_attente`,
+  `valeur_egale`, `valeur_illisible_fait_echouer_la_lecture`, `hote_qui_ne_repond_pas_sort_en_3`,
+  `delai_et_erreur_de_l_automatisation`, `valeur_sans_motif_sort_en_3`, `arbre_mal_forme_sort_en_3`,
+  `selecteur_vide_sort_en_64` et `focus_refuse_le_rang` ; `src/domaine/element.rs`,
+  `arret_uia_classe_les_codes` : chaque message des lectures, mot pour mot, à son code.
+- **« Pas encore livrée »** (« L'analyse ») : `src/domaine/gestes.rs`,
+  `sous_commande_pas_encore_livree_sort_en_64` et `pas_encore_livree_exige_le_journal`, sur
+  `fermer` : 64, le journal exigé avant, et sa ligne.
 
 ## Révision
 

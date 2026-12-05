@@ -38,10 +38,13 @@ use crate::domaine::fenetre::retenir;
 use crate::domaine::journal::Appel;
 use crate::domaine::journal::ligne;
 use crate::domaine::journal::sous_commande;
+use crate::domaine::lectures::Lecture;
+use crate::domaine::lectures::lire;
 use crate::domaine::processus::Processus;
 use crate::domaine::processus::sans_exe;
 use crate::domaine::refus::fenetre_refusee;
 use crate::domaine::refus::keepassxc_dans;
+use crate::domaine::selecteur::analyser_le_selecteur;
 use crate::domaine::sortie::Arret;
 use crate::domaine::sortie::Code;
 use crate::domaine::sortie::Issue;
@@ -115,6 +118,9 @@ enum Travail {
         cible: Cible,
         frappe: Option<Frappe>,
     },
+    /// `focus`, `arbre`, `trouver`, `valeur` ou `defilables` : une lecture, sans verrou ni
+    /// activation.
+    Lecture(Lecture),
     /// Une sous-commande que clap accepte et que la tranche ne livre pas, par son nom : une
     /// commande valide, qui exige le journal avant de sortir en 64 (ADR-0006, « L'analyse »).
     PasEncoreLivree(&'static str),
@@ -136,7 +142,7 @@ enum Frappe {
 
 /// L'état du journal pendant une commande.
 #[derive(Clone, Copy, Default)]
-enum Journal {
+pub(crate) enum Journal {
     /// Pas encore ouvert : l'analyse n'en a pas besoin.
     #[default]
     PasOuvert,
@@ -149,15 +155,15 @@ enum Journal {
 /// Ce que la ligne du journal garde d'une commande, au fil de son exécution, et si elle a agi sur
 /// le poste.
 #[derive(Default)]
-struct Suivi {
-    journal: Journal,
+pub(crate) struct Suivi {
+    pub(crate) journal: Journal,
     /// Le nom, sans `.exe`, du processus de la fenêtre retenue : un nom lu du système, jamais un
     /// texte de la ligne de commande.
-    processus: Option<String>,
+    pub(crate) processus: Option<String>,
     /// La longueur du texte de `taper`, en caractères : jamais le texte.
-    longueur: Option<usize>,
+    pub(crate) longueur: Option<usize>,
     /// Vrai dès qu'une restauration, une demande du premier plan ou un envoi est parti.
-    agi: bool,
+    pub(crate) agi: bool,
 }
 
 impl Suivi {
@@ -323,8 +329,8 @@ pub fn executer(args: &[OsString], b: &mut dyn Bureau) -> Issue {
 }
 
 /// Le corps d'`executer`, hors du journal final : l'analyse, puis le journal, qu'exige toute
-/// commande valide, puis son travail : `fenetres`, un geste, ou le 64 d'une sous-commande pas
-/// encore livrée.
+/// commande valide, puis son travail : `fenetres`, un geste, une lecture (`lectures::lire`), ou le
+/// 64 d'une sous-commande pas encore livrée.
 fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
     // 1. L'analyse (ADR-0006, « L'analyse ») : clap, les touches de `touche`, le texte de
     // `taper`. Rien n'y lit une fenêtre, et son refus garde son code, que le journal s'ouvre ou
@@ -342,6 +348,7 @@ fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
     let fait = match travail {
         Travail::Lister => lister_les_fenetres(b),
         Travail::Geste { cible, frappe } => geste(&cible, frappe.as_ref(), s, b),
+        Travail::Lecture(l) => lire(&l, s, b),
         // Une sous-commande pas encore livrée : 64, le journal ouvert, qui reçoit sa ligne.
         Travail::PasEncoreLivree(nom) => Err(Arret::Usage(format!("pas encore livrée : {nom}"))),
     };
@@ -350,7 +357,8 @@ fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
 
 /// L'analyse : la commande de clap, puis les combinaisons de `touche`, les interdites de tous les
 /// arguments jugées avant aucun nom, puis le texte de `taper`, lu, décodé et jugé quelle que soit
-/// sa source. L'aide et la version rendent leur texte, ligne à
+/// sa source ; pour `focus`, `--rang` refusé, puis, pour `focus` et `trouver`, le sélecteur sans
+/// exiger d'option, pour `valeur`, en l'exigeant. L'aide et la version rendent leur texte, ligne à
 /// ligne, au code 0. Une sous-commande que la tranche ne livre pas est une commande valide : elle
 /// rend son travail à part, que `derouler` juge après le journal.
 fn analyser_le_travail(
@@ -403,6 +411,61 @@ fn analyser_le_travail(
                 }),
             })
         }
+        Commande::Focus {
+            cible,
+            selecteur,
+            attendre,
+        } => {
+            if selecteur.rang.is_some() {
+                return Err(Issue::arret(Arret::Usage(
+                    "options incompatibles : --rang <RANG>".into(),
+                )));
+            }
+            analyser_le_selecteur(&selecteur, false).map_err(Issue::arret)?;
+            Ok(Travail::Lecture(Lecture::Focus {
+                cible,
+                selecteur,
+                attendre,
+            }))
+        }
+        Commande::Arbre {
+            cible,
+            max,
+            dans,
+            attendre,
+        } => Ok(Travail::Lecture(Lecture::Arbre {
+            cible,
+            max,
+            dans,
+            attendre,
+        })),
+        Commande::Trouver {
+            cible,
+            selecteur,
+            attendre,
+        } => {
+            analyser_le_selecteur(&selecteur, false).map_err(Issue::arret)?;
+            Ok(Travail::Lecture(Lecture::Trouver {
+                cible,
+                selecteur,
+                attendre,
+            }))
+        }
+        Commande::Valeur {
+            cible,
+            selecteur,
+            egale,
+            attendre,
+        } => {
+            analyser_le_selecteur(&selecteur, true).map_err(Issue::arret)?;
+            Ok(Travail::Lecture(Lecture::Valeur {
+                cible,
+                selecteur,
+                egale,
+                attendre,
+            }))
+        }
+        Commande::Defilables(cible) => Ok(Travail::Lecture(Lecture::Defilables(cible))),
         autre => Ok(Travail::PasEncoreLivree(autre.nom())),
     }
 }
@@ -433,7 +496,7 @@ fn lire_le_texte(source: Source, b: &mut dyn Bureau) -> Result<String, Arret> {
 
 /// Les fenêtres, puis l'instantané des processus, lu après elles : il voit ainsi chaque processus
 /// d'une fenêtre lue. Une lecture ratée sort en 3, son texte échappé.
-fn lire_fenetres_et_processus(
+pub(crate) fn lire_fenetres_et_processus(
     b: &mut dyn Bureau,
 ) -> Result<(Vec<FenetreLue>, Vec<Processus>), Arret> {
     let fenetres = b.fenetres().map_err(echec_systeme)?;
@@ -625,10 +688,22 @@ fn activer(r: &Retenue, s: &mut Suivi, b: &mut dyn Bureau) -> Result<PremierPlan
 /// dernière lecture qui se juge et se rend, pour que l'envoi qui suit parte juste après elle : une
 /// fenêtre qui prend le premier plan pendant l'instantané ne reçoit rien.
 fn premier_plan_accepte(r: &Retenue, b: &mut dyn Bureau) -> Result<Option<PremierPlan>, Arret> {
+    Ok(premier_plan_et_instantane(r, b)?.map(|(pp, _)| pp))
+}
+
+/// Le premier plan accepté pour `r`, avec l'instantané des processus qu'il a lu (ADR-0005, « Le
+/// premier plan accepté ») : `premier_plan_accepte`, qui reste privée, le rend sans l'instantané.
+/// `focus` borne l'arbre qu'il lit sur cet instantané.
+pub(crate) fn premier_plan_et_instantane(
+    r: &Retenue,
+    b: &mut dyn Bureau,
+) -> Result<Option<(PremierPlan, Vec<Processus>)>, Arret> {
     let avant = b.premier_plan();
     let tous = b.processus().map_err(echec_systeme)?;
     let apres = b.premier_plan();
-    Ok(apres.filter(|pp| avant.as_ref() == Some(pp) && accepte(Some(pp), r, &tous)))
+    Ok(apres
+        .filter(|pp| avant.as_ref() == Some(pp) && accepte(Some(pp), r, &tous))
+        .map(|pp| (pp, tous)))
 }
 
 /// La sonde du premier plan après une demande : toutes les 100 ms, 1 s au plus.
@@ -640,8 +715,9 @@ fn attendre_le_premier_plan(r: &Retenue, b: &mut dyn Bureau) -> Result<Option<Pr
 
 /// Une sonde bornée : `lire` tout de suite, puis après chaque `pas`, tant que moins de `borne` s'est
 /// écoulé depuis le début ; la première valeur lue, ou `None` à la borne. Le temps est celui de
-/// `maintenant`, si bien qu'une lecture lente compte dans la borne.
-fn sonder<T>(
+/// `maintenant`, si bien qu'une lecture lente compte dans la borne ; la dernière attente s'arrête à
+/// la borne, si bien qu'une borne qui n'est pas un multiple de `pas` n'est pas dépassée.
+pub(crate) fn sonder<T>(
     b: &mut dyn Bureau,
     pas: Duree,
     borne: Duree,
@@ -652,10 +728,11 @@ fn sonder<T>(
         if let Some(valeur) = lire(b)? {
             return Ok(Some(valeur));
         }
-        if b.maintenant().0.saturating_sub(debut.0) >= borne.0 {
+        let ecoule = b.maintenant().0.saturating_sub(debut.0);
+        if ecoule >= borne.0 {
             return Ok(None);
         }
-        b.attendre(pas);
+        b.attendre(Duree(pas.0.min(borne.0.saturating_sub(ecoule))));
     }
 }
 
@@ -778,7 +855,7 @@ fn journaliser(sous: &'static str, code: Code, s: &Suivi, b: &mut dyn Bureau) ->
 }
 
 /// L'échec d'une lecture ou d'une action du système, son texte échappé : il tient en une ligne.
-fn echec_systeme(e: ErreurSysteme) -> Arret {
+pub(crate) fn echec_systeme(e: ErreurSysteme) -> Arret {
     echec(&echapper(&e.0))
 }
 
@@ -787,6 +864,9 @@ fn echec_systeme(e: ErreurSysteme) -> Arret {
 pub(crate) mod essai {
     use super::executer;
     use crate::domaine::cli::essai::a;
+    use crate::domaine::element::ElementLu;
+    use crate::domaine::element::FENETRE;
+    use crate::domaine::element::essai::e;
     use crate::domaine::faux::AppelFaux;
     use crate::domaine::faux::DEBUT;
     use crate::domaine::faux::FauxBureau;
@@ -850,6 +930,34 @@ pub(crate) mod essai {
         b.processus.push(p(60, 50, "KeePassXC.exe", Some(2)));
         b.fenetres.push(f(7, 60, "Base.kdbx - KeePassXC"));
         b
+    }
+
+    /// Ajoute au faux une fenêtre que W possède, d'un processus 300 hors de l'arbre de P : chaque
+    /// arbre lu porte, après celui d'essai, une `Window` « Invite » (19 : parent 0, processus 300,
+    /// une fenêtre), qui porte un `Edit` « Secret » (20 : id `secret`, qui offre Value) et un
+    /// `Button` « OK » (21 : id `ok`, invocable), tous deux du processus 300 ; le processus 300, de
+    /// parent 0, rejoint les processus du poste.
+    pub(crate) fn possedee(b: &mut FauxBureau) {
+        for a in &mut b.arbres {
+            a.push(ElementLu {
+                pid: 300,
+                fenetre: true,
+                ..e(Some(0), FENETRE, "Invite")
+            });
+            a.push(ElementLu {
+                pid: 300,
+                id: "secret".into(),
+                lecture_seule: Some(false),
+                ..e(Some(19), 50_004, "Secret")
+            });
+            a.push(ElementLu {
+                pid: 300,
+                id: "ok".into(),
+                invocable: true,
+                ..e(Some(19), 50_000, "OK")
+            });
+        }
+        b.processus.push(p(300, 0, "invite.exe", Some(1)));
     }
 
     /// Vrai si chaque `Envoi` et chaque `Agir` suit exactement `[PremierPlan, Processus,
@@ -2698,16 +2806,16 @@ mod tests {
     fn sous_commande_pas_encore_livree_sort_en_64() {
         let mut b = FauxBureau::avec_appli();
         assert_eq!(
-            x(&mut b, "focus --fenetre x"),
-            Issue::arret(Arret::Usage("pas encore livrée : focus".into()))
+            x(&mut b, "fermer --fenetre x"),
+            Issue::arret(Arret::Usage("pas encore livrée : fermer".into()))
         );
-        assert_eq!(b.journal, vec![format!("{TETE}focus\t\t64\t\n")]);
+        assert_eq!(b.journal, vec![format!("{TETE}fermer\t\t64\t\n")]);
         // Le journal s'ouvre, puis reçoit la ligne : rien ne lit une fenêtre.
         assert_eq!(
             b.appels,
             vec![
                 AppelFaux::OuvrirJournal,
-                AppelFaux::Ajout(format!("{TETE}focus\t\t64\t\n")),
+                AppelFaux::Ajout(format!("{TETE}fermer\t\t64\t\n")),
             ]
         );
     }
@@ -2718,7 +2826,7 @@ mod tests {
         let mut b = FauxBureau::avec_appli();
         b.journal_ferme = true;
         assert_eq!(
-            x(&mut b, "focus --fenetre x"),
+            x(&mut b, "fermer --fenetre x"),
             Issue::arret(Arret::Refus(
                 "journal inaccessible : ouvert dans une autre application ?".into()
             ))

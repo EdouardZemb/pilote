@@ -3,7 +3,7 @@
 - **Statut** : accepté le 2026-11-21
 - **Contexte amont** : [ADR-0002](0002-garde-fous-dans-le-code.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 5, 6 et 9 ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 1, 3, 5, 8, 10, 11 et 13
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
-- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée
+- **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture
 
 ## Contexte
 
@@ -89,10 +89,32 @@ des processus relu : rien de né après la retenue, aucun descendant dont le PID
 
 ### Ce qu'on lit reste dans la fenêtre retenue
 
-- `focus` ne rend l'élément focalisé que si le premier plan est accepté et que l'élément appartient
-  à l'arbre retenu ; sinon, il répond « focus hors de la fenêtre visée », sans nom ni valeur, avec
-  le code 1.
-- `arbre` et `trouver` partent de W.
+- **L'ordre des lectures** (`focus`, `arbre`, `trouver`, `valeur`, `defilables`) : l'analyse (64) ;
+  le journal (1) ; la fenêtre retenue (1, 2) ; la réponse de W, `SendMessageTimeoutW(W, WM_NULL,
+  SMTO_ABORTIFHUNG)` en 2 000 ms au plus (3, « échec du système : la fenêtre ne répond pas ») ;
+  l'ouverture de l'automatisation, avec un délai de connexion de 2 000 ms et un délai de
+  transaction de 5 000 ms ; puis la lecture. Ni verrou, ni poste verrouillé, ni niveau
+  d'intégrité, ni touche enfoncée, ni activation. La réponse de W rend l'hôte figé déterministe :
+  sans elle, l'automatisation pourrait rendre un arbre partiel, lu par le proxy des fenêtres.
+- `focus` juge le premier plan accepté (« Le premier plan accepté ») avant toute lecture de
+  l'automatisation, puis lit l'arbre de la fenêtre au premier plan accepté (W, ou un dialogue que W
+  possède), borné sur l'instantané de ce premier plan, puis le focus du système. Il faut que le
+  processus du focus soit de l'arbre retenu et que le focus soit un élément non écarté de cet arbre
+  lu ; sinon, comme si le premier plan n'est pas accepté, il répond « focus hors de la fenêtre
+  visée », sans nom ni valeur, avec le code 1.
+- `arbre`, `trouver`, `valeur` et `defilables` partent de W.
+- **Les fenêtres que W possède.** L'automatisation montre sous W, avant ses enfants ordinaires,
+  chaque fenêtre que W possède, quel que soit son processus : une invite d'identifiants, une
+  fenêtre de KeePassXC, un autre programme. Après chaque lecture de l'arbre, le domaine écarte, avec
+  son sous-arbre, tout élément hors de la racine qui est une fenêtre et dont le processus n'est pas
+  admis. P et le processus de chaque fenêtre enfant de W le sont sans autre condition, la retenue
+  les ayant jugés (P peut être KeePassXC sans qu'aucune de ses fenêtres soit écartée) ; un autre
+  processus l'est s'il est de l'arbre de P, à la retenue comme sur l'instantané, et que ni la liste
+  de refus ni la règle de KeePassXC ne le refusent, la règle du premier plan accepté pour un
+  dialogue. Un élément écarté ne compte nulle part : ni ligne, ni candidat, ni focus, ni document
+  vide. Le cadre d'une application du Store garde ainsi son contenu, fenêtre fille d'un autre
+  processus. Un élément qui n'est pas une fenêtre ne se juge pas par son processus : un élément de
+  WebView2 porte celui de `msedgewebview2`, un descendant de P.
 - `annonces` ne garde que les annonces d'un élément de W ou d'une fenêtre que W possède.
 - Lire n'active rien : `fenetres`, `focus`, `arbre`, `trouver`, `valeur`, `defilables` et `capture`
   ne volent pas le premier plan et ne prennent pas le verrou des gestes. Une lecture ne prend que la
@@ -101,8 +123,16 @@ des processus relu : rien de né après la retenue, aucun descendant dont le PID
 ### Les valeurs secrètes ne sortent jamais
 
 Un élément que l'automatisation marque comme mot de passe (`IsPassword`) ne rend sa valeur ni par
-`valeur`, qui refuse (1), ni par `arbre`, ni par `trouver`, qui écrivent `motdepasse=oui` à la place,
-quelle que soit l'application.
+`valeur`, qui refuse (1, « valeur non rendue : champ de mot de passe »), `--egale` compris, ni par
+`arbre`, `trouver`, `focus` ou `defilables`, qui écrivent `motdepasse=oui` à la place, quelle que
+soit l'application.
+
+L'arbre se lit sans aucune valeur. Le domaine lit chaque valeur à part, juste après avoir relu le
+marquage courant de son élément (`CurrentIsPassword`), et jamais celle d'un élément marqué, en
+cache, relu, ou, pour `focus`, dans le focus lu : un champ qui passe en mot de passe entre la
+lecture de l'arbre et celle de sa valeur ne la rend pas. Une lecture ratée du marquage, en cache
+(avec l'arbre) ou courant, d'une valeur ou du focus fait échouer la lecture entière, au code que
+son erreur donne : jamais un « pas un mot de passe » par défaut.
 
 Aucune valeur ne passe par le cache de l'automatisation, ni par les motifs LegacyIAccessible et
 Text, qui la portent aussi : le contrôle statique refuse dans `src/` leurs noms et celui de la
@@ -431,6 +461,18 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
   des gardes », position 8). La couche Windows lit encore Verr. Maj sur le fil de `pilote`, une
   lecture qui rend toujours un état ; la lecture sur un fil neuf, qui peut ne pas se faire, vient
   avec la couche de l'automatisation, dans la même tranche.
+- Les lectures ont leur ordre : la fenêtre retenue, la réponse de W en 2 000 ms au plus, puis
+  l'ouverture de l'automatisation, avec ses délais de 2 000 ms (connexion) et de 5 000 ms
+  (transaction), avant toute lecture de l'arbre ; `focus` juge le premier plan accepté avant toute
+  lecture de l'automatisation, lit l'arbre de la fenêtre au premier plan accepté, puis le focus,
+  qui doit être d'un processus de l'arbre retenu et un élément non écarté de l'arbre lu (« Ce qu'on
+  lit reste dans la fenêtre retenue »).
+- Une fenêtre que W possède, d'un processus qui n'est ni P, ni celui d'une fenêtre enfant de W, ni
+  admis par la règle du premier plan accepté pour un dialogue, est écartée de toute lecture, avec
+  son sous-arbre (« Ce qu'on lit reste dans la fenêtre retenue »).
+- `focus` ne rend pas davantage la valeur d'un mot de passe ; le marquage se relit juste avant
+  chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus fait échouer la
+  lecture (« Les valeurs secrètes ne sortent jamais »).
 
 ## Conséquences
 
@@ -487,6 +529,40 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `verr_maj_illisible_refuse` : avec `--comme-au-clavier`, une Verr. Maj allumée sort en 1, « Verr.
   Maj est allumée », et une Verr. Maj illisible en 1, « Verr. Maj illisible », sans aucun geste ;
   sans `--comme-au-clavier`, `taper` et `touche` passent, et l'état de Verr. Maj ne se lit pas.
+- **L'ordre des lectures, et lire n'active rien** (« Ce qu'on lit reste dans la fenêtre
+  retenue ») : `src/domaine/lectures.rs`, `hote_qui_ne_repond_pas_sort_en_3`,
+  `ouverture_porte_les_delais`, `delai_et_erreur_de_l_automatisation` et
+  `lectures_n_activent_rien` : la réponse de W, demandée en 2 000 ms, puis l'ouverture, avec ses
+  deux délais, précèdent la lecture de l'arbre ; une fenêtre qui ne répond pas sort en 3 sans rien
+  ouvrir ni lire ; aucune lecture ne prend le verrou, ne lit le poste, le niveau ou les touches,
+  ni ne restaure, demande, envoie ou agit.
+- **`focus` dans la fenêtre retenue** (« Ce qu'on lit reste dans la fenêtre retenue ») :
+  `src/domaine/lectures.rs`, `focus_hors_de_la_fenetre_visee_sort_en_1`,
+  `focus_lit_l_arbre_du_dialogue_accepte` et `rejoue_et_arrete_selon_l_attente` : un premier plan
+  non accepté sort en 1 sans rien lire de l'automatisation ; un focus d'un processus hors de
+  l'arbre retenu, hors de l'arbre lu, sur un élément écarté, ou absent, sort en 1, « focus hors de
+  la fenêtre visée », sans nom ni valeur ; l'arbre lu est celui du dialogue au premier plan
+  accepté.
+- **Les fenêtres que W possède, écartées selon leur processus** (« Ce qu'on lit reste dans la
+  fenêtre retenue ») : `src/domaine/element.rs`, `borner_ecarte_une_fenetre_d_un_processus_non_admis` ;
+  `src/domaine/lectures.rs`, `admis_suit_la_regle_d_accepte`,
+  `arbre_ecarte_une_fenetre_possedee_d_un_autre_processus` et `defilables_liste_ce_qui_defile` : P,
+  même KeePassXC, et le processus d'une fenêtre enfant de W sont admis ; un autre processus l'est
+  s'il est de l'arbre de P, à la retenue comme sur l'instantané, ni refusé ni KeePassXC ; la
+  fenêtre écartée et son sous-arbre ne donnent ni ligne, ni candidat, ni marquage, ni valeur lus,
+  et le témoin, la fenêtre fille d'un processus que W porte, reste.
+- **Aucune valeur d'un mot de passe, le marquage relu juste avant chaque valeur** (« Les valeurs
+  secrètes ne sortent jamais ») : `src/domaine/lectures.rs`,
+  `arbre_ne_lit_jamais_la_valeur_d_un_mot_de_passe`,
+  `focus_sur_un_mot_de_passe_ne_lit_pas_la_valeur`, `focus_marque_au_moment_du_focus`,
+  `trouver_un_mot_de_passe_ne_lit_pas_la_valeur`,
+  `valeur_refuse_un_mot_de_passe_meme_avec_egale`, `valeur_marquee_a_la_lecture_n_est_pas_rendue`,
+  `chaque_valeur_suit_son_marquage`, `valeur_illisible_fait_echouer_la_lecture` et
+  `delai_et_erreur_de_l_automatisation` : la valeur d'un élément marqué en cache, relu ou dans le
+  focus lu ne se lit jamais, et `valeur` le refuse en 1, `--egale` compris ; chaque valeur lue suit
+  immédiatement le marquage relu de son élément ; un marquage ou une valeur qui ne se lisent pas
+  font échouer la lecture, le marquage sans aucune valeur lue, et un focus qui ne se lit pas fait
+  échouer `focus`.
 
 ## Révision
 
