@@ -231,7 +231,8 @@ Pour `activer`, `touche` et `taper`, dans cet ordre, une position un test :
 9. l'activation (1 si Windows refuse le premier plan ou qu'une touche de modification reste
    enfoncée ; 3 si un envoi n'est inséré qu'en partie, après le relâchement tenté) ;
 10. le refus, puis, pour `taper`, le texte de KeePassXC, jugés de nouveau sur W relue, la règle
-    de KeePassXC s'appliquant aussi quand l'enfant n'y paraît qu'alors (1, ou 2 si W a disparu) ;
+    de KeePassXC s'appliquant aussi quand l'enfant n'y paraît qu'alors, et restant acquise quand il
+    n'y paraît plus (1, ou 2 si W a disparu) ;
     `activer` s'arrête là, et écrit la ligne de W ;
 11. les touches de modification, de nouveau (1) ;
 12. tous les lots de la frappe, calculés avant le premier envoi : un caractère refusé n'en laisse
@@ -689,10 +690,10 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `activer_vers_keepassxc_est_permis` : hors d'un champ de mot de passe, la frappe part ; dans un
   champ, `taper` refuse et `touche` n'admet que les touches de déplacement nues, chaque unité jugée
   sur sa combinaison ; le focus se relit avant chaque unité, l'arbre sondé avant lui, 2 s au plus,
-  et relu quand la fenêtre au premier plan change ; la règle vue à la retenue tient au rejugement ; un focus
-  illisible refuse ; un texte qui porte une tabulation ou une Entrée refuse avant le verrou, et au
-  rejugement ; un échec de la réponse, de l'ouverture ou de l'arbre sort en 3 ; la cadence vaut
-  100 ms ; hors de KeePassXC, rien de l'automatisation ne se lit.
+  et relu quand la fenêtre au premier plan change ; la règle vue à la retenue tient au
+  rejugement ; un focus illisible refuse ; un texte qui porte une tabulation ou une Entrée refuse
+  avant le verrou, et au rejugement ; un échec de la réponse, de l'ouverture ou de l'arbre sort
+  en 3 ; la cadence vaut 100 ms ; hors de KeePassXC, rien de l'automatisation ne se lit.
 - **Le niveau d'un dialogue d'un autre processus** (« Le niveau d'intégrité se juge par
   comparaison ») : `src/domaine/gestes.rs`, `niveau_juge_pour_un_dialogue_d_un_autre_processus` et
   `garde_lit_entre_deux_puis_relit_le_premier_plan` : un dialogue plus élevé ou illisible refuse en
