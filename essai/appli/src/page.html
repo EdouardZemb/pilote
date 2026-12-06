@@ -7,6 +7,18 @@
   body { font-family: sans-serif; margin: 1em; }
   fieldset { margin: 0.5em 0; }
   #cadre { height: 8em; overflow: auto; border: 1px solid #888; }
+  /* Les cibles du pointeur, fixes : leur place dans la zone cliente ne dépend ni du défilement
+     ni de la mise en page. */
+  #cible { position: fixed; left: 300px; top: 200px; width: 100px; height: 50px;
+           margin: 0; padding: 0; box-sizing: border-box; }
+  #roulette { position: fixed; left: 300px; top: 300px; width: 200px; height: 100px;
+              margin: 0; box-sizing: border-box; overflow: auto; border: 1px solid #888;
+              background: #fff; }
+  #roulette ul { margin: 0; }
+  #inerte { min-height: 1em; }
+  /* Le bloc de `--couleur` : toute la fenêtre, par-dessus tout, caché sans l'option. */
+  #bloc { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 10;
+          display: none; }
 </style>
 </head>
 <body>
@@ -60,9 +72,10 @@
   </fieldset>
 </fieldset>
 
-<!-- Une liste de 50 lignes, dans un cadre qui défile. -->
+<!-- Une liste de 50 lignes, dans un cadre qui défile, nommé, et qui peut prendre le focus sans
+     entrer dans l'ordre de tabulation. -->
 <p id="titre-defilee">Lignes</p>
-<div id="cadre">
+<div id="cadre" role="region" aria-label="Cadre des lignes" tabindex="-1">
   <ul id="defilee" aria-labelledby="titre-defilee"></ul>
 </div>
 
@@ -75,15 +88,60 @@
   <button id="figer" type="button">Figer la page</button>
 </p>
 
+<!-- Ce qui suit est hors de l'ordre de tabulation : celui du début reste celui de la tranche 1. -->
+
+<!-- Un bouton qui ajoute le bouton « Arrivé » une seconde après son clic. -->
+<p id="retard"><button id="retarder" type="button" tabindex="-1">Retarder</button></p>
+
+<!-- Un bloc vide, nommé, qui n'offre ni Invoke ni Scroll. -->
+<div id="inerte" role="note" aria-label="Inerte"></div>
+
+<!-- Deux cases ARIA, sans `change` natif : la lente ne se coche que 300 ms après son clic, et
+     le dit elle-même ; la fugace disparaît à son clic. -->
+<p>
+  <span id="case-lente" role="checkbox" aria-checked="false" tabindex="-1">Case lente</span>
+  <span id="case-fugace" role="checkbox" aria-checked="false" tabindex="-1">Case fugace</span>
+</p>
+
+<!-- Les cibles du pointeur, à place fixe dans la zone cliente : le bouton en (300, 200), 100 × 50,
+     et la roulette de 30 lignes en (300, 300), 200 × 100. -->
+<button id="cible" type="button" tabindex="-1">Cible</button>
+<div id="roulette" tabindex="-1"><ul id="roulee"></ul></div>
+
+<!-- Le bloc de `--couleur`. -->
+<div id="bloc"></div>
+
 <script>
 const dire = (genre, e) => window.ipc.postMessage(JSON.stringify({ genre, id: e.target.id || e.target.tagName,
   key: e.key ?? '', code: e.code ?? '', maj: !!e.shiftKey, valeur: e.target.value ?? '' }));
 addEventListener('keydown', e => dire('touche', e), true);
 addEventListener('input', e => dire('saisie', e), true);
 addEventListener('focusin', e => dire('focus', e), true);
+addEventListener('click', e => dire('clic', e), true);
+addEventListener('dblclick', e => dire('double', e), true);
+addEventListener('contextmenu', e => dire('droit', e), true);
+// Une case cochée ou décochée, un bouton radio choisi : `etat` dit `checked`.
+const direChange = (id, etat) => window.ipc.postMessage(JSON.stringify({ genre: 'change', id, etat }));
+addEventListener('change', e => direChange(e.target.id, !!e.target.checked), true);
+// Un défilement, du document ou d'un cadre : `valeur` est le pourcentage entier du défilement
+// vertical, 0 pour ce qui ne défile pas. L'événement ne remonte pas, et se prend à la capture.
+addEventListener('scroll', e => {
+  const t = e.target === document ? document.scrollingElement : e.target;
+  const course = t.scrollHeight - t.clientHeight;
+  window.ipc.postMessage(JSON.stringify({ genre: 'defile', id: t.id || t.tagName,
+    valeur: course > 0 ? Math.round(100 * t.scrollTop / course) : 0 }));
+}, true);
 addEventListener('DOMContentLoaded', () => {
-  const id = new URLSearchParams(location.search).get('focus') || 'depart';
-  document.getElementById(id).focus();
+  const parametres = new URLSearchParams(location.search);
+  // `--couleur` arrive sans son croisillon, qui ouvrirait le fragment de l'adresse : le fond du
+  // bloc se pose avant `pret`.
+  const couleur = parametres.get('couleur');
+  if (couleur && /^[0-9a-fA-F]{6}$/.test(couleur)) {
+    const bloc = document.getElementById('bloc');
+    bloc.style.background = '#' + couleur;
+    bloc.style.display = 'block';
+  }
+  document.getElementById(parametres.get('focus') || 'depart').focus();
   window.ipc.postMessage(JSON.stringify({ genre: 'pret' }));
 });
 
@@ -104,12 +162,16 @@ document.addEventListener('keydown', e => {
   }
 }, true);
 
-const defilee = document.getElementById('defilee');
-for (let i = 1; i <= 50; i++) {
-  const li = document.createElement('li');
-  li.textContent = 'Ligne ' + i;
-  defilee.append(li);
-}
+const remplir = (id, lignes, nom) => {
+  const liste = document.getElementById(id);
+  for (let i = 1; i <= lignes; i++) {
+    const li = document.createElement('li');
+    li.textContent = nom + ' ' + i;
+    liste.append(li);
+  }
+};
+remplir('defilee', 50, 'Ligne');
+remplir('roulee', 30, 'Cran');
 
 let annonces = 0;
 document.getElementById('annoncer').addEventListener('click', () => {
@@ -118,12 +180,40 @@ document.getElementById('annoncer').addEventListener('click', () => {
 });
 
 document.getElementById('ouvrir').addEventListener('click', () => window.ipc.postMessage('ouvrir'));
+// L'hôte écrit lui-même la ligne `gel`, juste avant de dormir 8 s.
 document.getElementById('geler').addEventListener('click', () => window.ipc.postMessage('geler 8'));
-// Une boucle de 8 s sur le fil de la page : la page ne répond plus, l'hôte si.
+// Une boucle de 8 s sur le fil de la page : la page ne répond plus, l'hôte si. La ligne `fige` part
+// d'abord, et la boucle ne commence qu'à la tâche suivante, pour que le clic ait rendu la main.
 document.getElementById('figer').addEventListener('click', () => {
-  const fin = Date.now() + 8000;
-  while (Date.now() < fin) { /* la page est figée */ }
+  window.ipc.postMessage(JSON.stringify({ genre: 'fige' }));
+  setTimeout(() => {
+    const fin = Date.now() + 8000;
+    while (Date.now() < fin) { /* la page est figée */ }
+  }, 0);
 });
+
+// « Arrivé » : un bouton de plus, une seconde après le clic, une seule fois.
+document.getElementById('retarder').addEventListener('click', () => setTimeout(() => {
+  if (document.getElementById('arrive')) { return; }
+  const arrive = document.createElement('button');
+  arrive.id = 'arrive';
+  arrive.type = 'button';
+  arrive.tabIndex = -1;
+  arrive.textContent = 'Arrivé';
+  document.getElementById('retard').append(' ', arrive);
+}, 1000));
+
+// La case lente : un élément ARIA n'émet aucun `change` natif ; 300 ms après un clic, elle se
+// coche et la page le dit elle-même.
+const lente = document.getElementById('case-lente');
+lente.addEventListener('click', () => setTimeout(() => {
+  lente.setAttribute('aria-checked', 'true');
+  direChange('case-lente', true);
+}, 300));
+
+// La case fugace : son clic la retire de la page.
+const fugace = document.getElementById('case-fugace');
+fugace.addEventListener('click', () => fugace.remove());
 </script>
 </body>
 </html>
