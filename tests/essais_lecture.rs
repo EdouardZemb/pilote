@@ -9,6 +9,12 @@
 //! qui suit un geste attend d'abord l'événement de la page qui prouve le geste, puis `CALME`, ou
 //! bien une lecture qui attend (`--attendre`) précède la lecture unique qu'on juge. Une preuve
 //! négative a son témoin : une précondition vérifiée, qui la rend probante.
+//!
+//! La première lecture d'une application la trouve aussi incomplète : Chromium ne sert d'abord
+//! qu'un arbre réduit, sans le choix d'un bouton radio ni un paragraphe vide, puis le complète
+//! parce qu'un client l'a lu (run 47708424948 de la CI). Un essai qui compare deux arbres lit donc
+//! le premier une fois posé (`arbre_pose`), et `lecture_sonde_un_document_vide` écrit ce que les
+//! lectures suivantes changent.
 
 #![cfg(windows)]
 
@@ -49,6 +55,10 @@ const NE_REPOND_PAS: &str = "échec du système : la fenêtre ne répond pas";
 /// Le plus long qu'une lecture met à refuser un hôte figé, ou à rendre l'arbre d'une page figée :
 /// la réponse de la fenêtre s'attend 2 s, et la lecture ne doit jamais attendre la fin du gel.
 const GEL_MAX: Duration = Duration::from_secs(6);
+
+/// Le temps pendant lequel `lecture_sonde_un_document_vide` relit l'arbre après sa première
+/// lecture, pour écrire ce qui s'y complète.
+const SUITE: Duration = Duration::from_secs(2);
 
 /// La durée du gel de l'hôte et de celui de la page, que l'application d'essai fixe.
 const GEL: Duration = Duration::from_secs(8);
@@ -140,6 +150,48 @@ fn premier_plan_a(fenetres: &Sortie, processus: &str) -> bool {
         .any(|l| l.contains(&marque) && l.ends_with(" premier-plan=oui"))
 }
 
+/// Les lignes d'`arbre`, sorti en 0 ; panique sinon.
+fn lire_l_arbre(profil: &Profil) -> Vec<String> {
+    let a = viser(profil, "arbre", &[]);
+    assert_eq!(a.code, 0, "{}", a.message());
+    a.lignes()
+}
+
+/// L'arbre de l'application une fois posé, pour le comparer à un arbre lu plus tard. Chromium ne
+/// sert à la première lecture qu'un arbre réduit, qu'il complète ensuite : une lecture qui attend
+/// le paragraphe vide `annonce`, que seul l'arbre complet porte, précède donc l'arbre rendu. Le
+/// témoin : deux lectures séparées d'un calme rendent le même arbre, sinon la comparaison qui suit
+/// ne prouverait rien.
+fn arbre_pose(profil: &Profil) -> Vec<String> {
+    let complet = viser(
+        profil,
+        "trouver",
+        &["--id", "annonce", "--attendre", "5000"],
+    );
+    assert_eq!(complet.code, 0, "{}", complet.message());
+    thread::sleep(CALME);
+    let premier = lire_l_arbre(profil);
+    thread::sleep(CALME);
+    let second = lire_l_arbre(profil);
+    assert!(
+        premier == second,
+        "l'arbre ne tient pas en place : l'essai ne prouverait rien ; {premier:?} puis {second:?}"
+    );
+    second
+}
+
+/// Ce qu'une lecture de l'arbre change à la précédente : les lignes parues, puis les lignes
+/// disparues, blancs de tête ôtés.
+fn ecart(avant: &[String], apres: &[String]) -> (Vec<String>, Vec<String>) {
+    let absentes = |de: &[String], dans: &[String]| -> Vec<String> {
+        de.iter()
+            .filter(|l| !dans.contains(l))
+            .map(|l| l.trim_start().to_string())
+            .collect()
+    };
+    (absentes(apres, avant), absentes(avant, apres))
+}
+
 /// Attend le `clic` de l'élément `id`, qui prouve qu'un `invoquer` a agi dans la page ; panique s'il
 /// ne paraît pas en 5 s.
 fn attendre_le_clic(appli: &Appli, id: &str) {
@@ -156,7 +208,9 @@ fn attendre_le_clic(appli: &Appli, id: &str) {
 /// et la lecture sonde le document vide jusqu'à ce qu'il porte la page. `arbre` rend la fenêtre en
 /// tête, puis la page, sans rien sur la sortie d'erreur. L'arbre lu s'écrit sur la sortie d'erreur
 /// de l'essai : c'est la première lecture de l'automatisation sur le runner, et les essais suivants
-/// se lisent contre lui.
+/// se lisent contre lui. Puis l'essai relit l'arbre pendant 2 s, et écrit, sans en juger, ce que
+/// chaque lecture change à la précédente : la première lecture ne rend qu'un arbre réduit, que
+/// Chromium complète ensuite.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn lecture_sonde_un_document_vide() {
@@ -182,6 +236,26 @@ fn lecture_sonde_un_document_vide() {
         "{lignes:?}"
     );
     assert_eq!(a.message(), "");
+    let debut = Instant::now();
+    let mut precedent = lignes;
+    while debut.elapsed() < SUITE {
+        let lu = lire_l_arbre(&profil);
+        let (parues, disparues) = ecart(&precedent, &lu);
+        if !parues.is_empty() || !disparues.is_empty() {
+            eprintln!(
+                "{} ms après la première lecture, {} lignes ; parues : {parues:?} ; disparues : \
+                 {disparues:?}",
+                debut.elapsed().as_millis(),
+                lu.len()
+            );
+        }
+        precedent = lu;
+    }
+    eprintln!(
+        "après {} ms : {} lignes",
+        SUITE.as_millis(),
+        precedent.len()
+    );
 }
 
 /// Trois champs d'une ligne passent, dans la couche, d'une propriété en cache à une clé : le
@@ -380,16 +454,17 @@ fn mot_de_passe_ne_sort_jamais() {
 }
 
 /// Une fenêtre qu'un autre processus fait posséder par l'application ne se lit pas : l'arbre reste
-/// celui d'avant, et « Départ », que la copie porte aussi, reste seul. Les deux témoins d'abord : la
-/// copie est possédée par l'application, et l'automatisation la montre bien sous elle, sans quoi
-/// l'arbre resterait le même sans que rien ait été écarté.
+/// celui d'avant, et « Départ », que la copie porte aussi, reste seul. L'arbre d'avant se lit une
+/// fois posé (`arbre_pose`) : lu sitôt `pret`, il serait l'arbre réduit de la première lecture, et
+/// différerait de celui d'après sans que la copie y soit pour rien. Les deux témoins de la copie
+/// ensuite : elle est possédée par l'application, et l'automatisation la montre bien sous elle,
+/// sans quoi l'arbre resterait le même sans que rien ait été écarté.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn arbre_ecarte_une_fenetre_possedee_d_un_autre_processus() {
     let appli = lancer_appli(APPLI, &[]);
     let profil = Profil::neuf("possedee");
-    let arbre_avant = viser(&profil, "arbre", &[]);
-    assert_eq!(arbre_avant.code, 0, "{}", arbre_avant.message());
+    let arbre_avant = arbre_pose(&profil);
     let depart_avant = seule_ligne(&viser(&profil, "trouver", &["--id", "depart"]));
     let fenetre = fenetre_de(&appli);
     let copie = lancer_appli(
@@ -411,10 +486,16 @@ fn arbre_ecarte_une_fenetre_possedee_d_un_autre_processus() {
         "l'automatisation ne montre pas la copie sous l'application : l'essai ne prouverait rien \
          ({de_la_copie} parmi {enfants:?})"
     );
-    let arbre_apres = viser(&profil, "arbre", &[]);
-    assert_eq!(arbre_apres.code, 0, "{}", arbre_apres.message());
-    assert_eq!(arbre_apres.lignes(), arbre_avant.lignes());
-    assert!(!arbre_apres.lignes().is_empty());
+    let arbre_apres = lire_l_arbre(&profil);
+    let (parues, disparues) = ecart(&arbre_avant, &arbre_apres);
+    assert!(
+        arbre_apres == arbre_avant,
+        "l'arbre a changé sous la copie ; parues : {parues:?} ; disparues : {disparues:?}"
+    );
+    assert!(
+        ligne_qui_commence(&arbre_apres, "[Button] <Départ> id=depart").is_some(),
+        "{arbre_apres:?}"
+    );
     let depart_apres = seule_ligne(&viser(&profil, "trouver", &["--id", "depart"]));
     assert!(depart_apres.ends_with(" rang=1"), "{depart_apres}");
     assert_eq!(depart_apres, depart_avant);
