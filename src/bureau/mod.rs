@@ -9,6 +9,7 @@ mod clavier;
 mod fenetres;
 mod gardes;
 mod processus;
+mod uia;
 
 use crate::domaine::bureau::Bureau;
 use crate::domaine::bureau::DelaisUia;
@@ -42,20 +43,31 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Foundation::HWND;
 
-/// Le poste réel : le journal ouvert, et le verrou des gestes une fois demandé, que `Drop` relâche
-/// puis ferme, du fil qui l'a pris.
+/// Le poste réel : le journal ouvert ; le verrou des gestes une fois demandé, que `Drop` relâche
+/// puis ferme, du fil qui l'a pris ; et l'automatisation une fois ouverte, avec les éléments de la
+/// dernière lecture de l'arbre, qui naissent et meurent sur le fil de `lancer`.
 pub struct BureauWindows {
     journal: Option<File>,
     verrou: Option<gardes::Verrou>,
+    automatisation: Option<uia::Automatisation>,
 }
 
 impl BureauWindows {
-    /// Un bureau sans journal ouvert ni verrou demandé.
+    /// Un bureau sans journal ouvert, ni verrou demandé, ni automatisation ouverte.
     pub fn new() -> BureauWindows {
         BureauWindows {
             journal: None,
             verrou: None,
+            automatisation: None,
         }
+    }
+
+    /// L'automatisation ouverte ; une erreur, pour `appel`, si elle ne l'est pas : le domaine
+    /// l'ouvre avant toute autre lecture.
+    fn automatisation(&mut self, appel: &str) -> Result<&mut uia::Automatisation, ErreurUia> {
+        self.automatisation
+            .as_mut()
+            .ok_or_else(|| uia::non_ouverte(appel))
     }
 }
 
@@ -166,41 +178,43 @@ impl Bureau for BureauWindows {
         clavier::envoyer(lot)
     }
 
-    // Les quinze méthodes qui suivent sont provisoires : chacune rend l'échec, sans rien lire ni
-    // faire, et la Tâche 11 de la tranche 2 les réalise toutes. Aucune sous-commande livrée ne les
-    // appelle encore.
-
-    fn ouvrir_l_automatisation(&mut self, _delais: DelaisUia) -> Result<(), ErreurUia> {
-        Err(pas_encore_realise())
+    fn ouvrir_l_automatisation(&mut self, delais: DelaisUia) -> Result<(), ErreurUia> {
+        self.automatisation = Some(uia::ouvrir(delais)?);
+        Ok(())
     }
 
-    fn lire_l_arbre(&mut self, _f: IdFenetre) -> Result<Vec<ElementLu>, ErreurUia> {
-        Err(pas_encore_realise())
+    fn lire_l_arbre(&mut self, f: IdFenetre) -> Result<Vec<ElementLu>, ErreurUia> {
+        self.automatisation("lire_l_arbre")?
+            .lire_l_arbre(hwnd_de(f))
     }
 
     fn lire_le_focus(&mut self) -> Result<Option<FocusLu>, ErreurUia> {
-        Err(pas_encore_realise())
+        self.automatisation("lire_le_focus")?.lire_le_focus()
     }
 
-    fn relire_le_marquage(&mut self, _i: usize) -> Result<bool, ErreurUia> {
-        Err(pas_encore_realise())
+    fn relire_le_marquage(&mut self, i: usize) -> Result<bool, ErreurUia> {
+        self.automatisation("relire_le_marquage")?
+            .relire_le_marquage(i)
     }
 
-    fn lire_la_valeur(&mut self, _i: usize) -> Result<String, ErreurUia> {
-        Err(pas_encore_realise())
+    fn lire_la_valeur(&mut self, i: usize) -> Result<String, ErreurUia> {
+        self.automatisation("lire_la_valeur")?.lire_la_valeur(i)
     }
 
-    fn relire_l_etat(&mut self, _i: usize) -> Result<EtatLu, ErreurUia> {
-        Err(pas_encore_realise())
+    fn relire_l_etat(&mut self, i: usize) -> Result<EtatLu, ErreurUia> {
+        self.automatisation("relire_l_etat")?.relire_l_etat(i)
     }
 
-    fn agir(&mut self, _i: usize, _geste: GesteUia) -> Result<(), ErreurUia> {
-        Err(pas_encore_realise())
+    fn agir(&mut self, i: usize, geste: GesteUia) -> Result<(), ErreurUia> {
+        self.automatisation("agir")?.agir(i, geste)
     }
 
-    fn repond(&mut self, _f: IdFenetre, _delai: Duree) -> bool {
-        false
+    fn repond(&mut self, f: IdFenetre, delai: Duree) -> bool {
+        fenetres::repond(f, delai)
     }
+
+    // Les sept méthodes qui suivent sont provisoires : chacune rend l'échec, sans rien lire ni
+    // faire.
 
     fn capturer(&mut self, _f: IdFenetre) -> Result<Image, ErreurSysteme> {
         Err(ErreurSysteme(PAS_ENCORE_REALISE.into()))
@@ -238,14 +252,6 @@ impl Bureau for BureauWindows {
 
 /// Le texte des réalisations provisoires de la couche.
 const PAS_ENCORE_REALISE: &str = "pas encore réalisé";
-
-/// L'erreur d'une réalisation provisoire de l'automatisation : `E_NOTIMPL` (0x80004001).
-fn pas_encore_realise() -> ErreurUia {
-    ErreurUia {
-        code: 0x8000_4001,
-        texte: PAS_ENCORE_REALISE.into(),
-    }
-}
 
 /// Les octets de `source`, jusqu'à sa fin ou jusqu'à `max` octets, au premier des deux : rien de
 /// plus ne se lit, ni ne se garde en mémoire.

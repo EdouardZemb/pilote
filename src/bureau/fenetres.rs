@@ -1,12 +1,13 @@
 //! Les fenêtres : celles de premier niveau (`EnumWindows`), et pour chacune ce que le domaine juge
 //! (visibilité, masquage de DWM, style d'outil, titre, classe, propriétaire, réduction, processus,
 //! AUMID, processus des fenêtres enfants) ; la fenêtre au premier plan et la chaîne de ses
-//! propriétaires ; la restauration et la demande du premier plan.
+//! propriétaires ; la restauration et la demande du premier plan ; la réponse d'une fenêtre.
 
 use super::hwnd_de;
 use super::id_de;
 use super::id_non_nul;
 use super::taille;
+use crate::domaine::bureau::Duree;
 use crate::domaine::bureau::ErreurSysteme;
 use crate::domaine::fenetre::FenetreLue;
 use crate::domaine::fenetre::IdFenetre;
@@ -15,6 +16,7 @@ use core::ffi::c_void;
 use std::thread;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::LPARAM;
+use windows::Win32::Foundation::WPARAM;
 use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
 use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
@@ -39,9 +41,12 @@ use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 use windows::Win32::UI::WindowsAndMessaging::IsIconic;
 use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+use windows::Win32::UI::WindowsAndMessaging::SMTO_ABORTIFHUNG;
 use windows::Win32::UI::WindowsAndMessaging::SW_RESTORE;
+use windows::Win32::UI::WindowsAndMessaging::SendMessageTimeoutW;
 use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 use windows::Win32::UI::WindowsAndMessaging::ShowWindowAsync;
+use windows::Win32::UI::WindowsAndMessaging::WM_NULL;
 use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
 use windows::core::BOOL;
 
@@ -259,6 +264,26 @@ fn proprietaires(h: HWND) -> Vec<IdFenetre> {
 /// Vrai si la fenêtre `f` est réduite.
 pub fn est_reduite(f: IdFenetre) -> bool {
     reduite(hwnd_de(f))
+}
+
+/// Vrai si la fenêtre `f` répond dans `delai` : `SendMessageTimeoutW` d'un `WM_NULL`, que rien ne
+/// traite, avec `SMTO_ABORTIFHUNG`, qui n'attend pas une fenêtre que Windows tient déjà pour
+/// figée. Un retour nul dit le délai passé ou l'échec, celui d'une fenêtre détruite compris.
+pub fn repond(f: IdFenetre, delai: Duree) -> bool {
+    let delai = u32::try_from(delai.0).unwrap_or(u32::MAX);
+    // SAFETY: un message sans argument ni résultat ; une fenêtre qui n'existe plus rend 0.
+    let rendu = unsafe {
+        SendMessageTimeoutW(
+            hwnd_de(f),
+            WM_NULL,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            delai,
+            None,
+        )
+    };
+    rendu.0 != 0
 }
 
 /// Restaure la fenêtre `f` (`ShowWindowAsync`, `SW_RESTORE`), sans attendre son fil :
