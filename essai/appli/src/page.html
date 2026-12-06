@@ -120,7 +120,9 @@ addEventListener('focusin', e => dire('focus', e), true);
 addEventListener('click', e => dire('clic', e), true);
 addEventListener('dblclick', e => dire('double', e), true);
 addEventListener('contextmenu', e => dire('droit', e), true);
-// Une case cochée ou décochée, un bouton radio choisi : `etat` dit `checked`.
+// Une case cochée ou décochée, un bouton radio choisi : `etat` dit `checked`. Tout autre élément
+// qui change (un champ modifié qui perd le focus, la liste) le dit aussi, `etat` à `false` : qui
+// lit un `change` regarde son `id`.
 const direChange = (id, etat) => window.ipc.postMessage(JSON.stringify({ genre: 'change', id, etat }));
 addEventListener('change', e => direChange(e.target.id, !!e.target.checked), true);
 // Un défilement, du document ou d'un cadre : `valeur` est le pourcentage entier du défilement
@@ -134,12 +136,14 @@ addEventListener('scroll', e => {
 addEventListener('DOMContentLoaded', () => {
   const parametres = new URLSearchParams(location.search);
   // `--couleur` arrive sans son croisillon, qui ouvrirait le fragment de l'adresse : le fond du
-  // bloc se pose avant `pret`.
+  // bloc se pose avant `pret`, et le document perd sa barre de défilement, que le bloc ne
+  // couvrirait pas.
   const couleur = parametres.get('couleur');
   if (couleur && /^[0-9a-fA-F]{6}$/.test(couleur)) {
     const bloc = document.getElementById('bloc');
     bloc.style.background = '#' + couleur;
     bloc.style.display = 'block';
+    document.documentElement.style.overflow = 'hidden';
   }
   document.getElementById(parametres.get('focus') || 'depart').focus();
   window.ipc.postMessage(JSON.stringify({ genre: 'pret' }));

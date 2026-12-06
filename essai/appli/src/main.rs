@@ -196,6 +196,8 @@ mod fenetre {
         // La position se pose après la création, puis se relit : tao remplace en silence une
         // position initiale hors d'un écran par celle que Windows choisit, et un essai qui vise un
         // point de la fenêtre doit savoir où elle est. Avant la réduction, qui déplace la fenêtre.
+        // La relecture dit que Windows a posé la position demandée, pas qu'elle est dans un écran :
+        // la choisir dans le bureau reste à qui lance l'application.
         if let Some((x, y)) = options.position {
             principale.0.set_outer_position(PhysicalPosition::new(x, y));
             let tenue = principale
@@ -932,6 +934,9 @@ mod regles {
             assert_eq!(page, "essai://localhost/?focus=depart&couleur=3366cc");
             assert!(!page.contains('#'));
             assert_eq!(adresse("champ", None), "essai://localhost/?focus=champ");
+            // La plus petite taille admise : un pixel sur chaque axe.
+            let petite = fenetres(&["profil", "evenements.txt", "--taille", "1,1"]);
+            assert_eq!(petite.taille, Some((1, 1)));
         }
 
         /// Chaque valeur mal formée d'une option de fenêtre est refusée par son message, une
