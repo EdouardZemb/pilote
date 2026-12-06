@@ -805,12 +805,11 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   niveau et les touches précèdent la réponse de W, l'ouverture et l'arbre ; un hôte qui ne répond
   pas sort en 3 sans rien ouvrir ; l'arbre vide se sonde 2 s au plus ; l'ambiguïté, l'élément
   d'une fenêtre possédée écartée et le motif absent arrêtent avant tout appel qui agit ; le niveau
-  de P ne se relit pas. De bout en bout, contre WebView2, chaque geste étant la première lecture
-  de la page : `tests/essais_gestes.rs`, `invoquer_un_bouton`,
-  `invoquer_un_element_sans_le_geste_sort_en_3`, `focaliser_porte_le_focus` et
-  `defilables_et_defiler` : `invoquer` donne à la page le clic du bouton, `focaliser` le focus de
-  la zone, `defiler` le défilement du cadre ; un élément sans le motif Invoke ou Scroll arrête en 3
-  sans que la page reçoive rien.
+  de P ne se relit pas. De bout en bout, contre WebView2 : `tests/essais_gestes.rs`,
+  `invoquer_un_bouton`, `invoquer_un_element_sans_le_geste_sort_en_3`, `focaliser_porte_le_focus`
+  et `defilables_et_defiler` : `invoquer` donne à la page le clic du bouton, `focaliser` le focus
+  de la zone, `defiler` le défilement du cadre ; un élément sans le motif Invoke arrête en 3 sans
+  que la page reçoive aucun clic, un élément sans le motif Scroll arrête en 3.
 - **La garde avant chaque appel qui agit, pas avant les sondes** (« Les gestes et l'ordre des
   gardes », « Le premier plan accepté ») : `src/domaine/automatisation.rs`,
   `premier_plan_juste_avant_chaque_agir`, `premier_plan_perdu_avant_le_geste`,

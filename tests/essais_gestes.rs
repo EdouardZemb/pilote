@@ -9,9 +9,11 @@
 //! compte d'événements qui ne doivent pas venir se fait après `CALME` ; une preuve négative a son
 //! témoin, une précondition vérifiée qui la rend probante.
 //!
-//! Aucun essai ne fait lire l'application avant son geste : chaque geste est la première lecture
-//! que l'automatisation fait de la page, celle dont Chromium ne sert qu'un arbre réduit (LE-3 du
-//! registre). Un essai vert dit donc aussi que le geste tient sur cet arbre.
+//! Sauf `choisir_un_bouton_radio_par_dans`, aucun essai ne fait lire l'application avant son
+//! geste : chaque geste est la première lecture que l'automatisation fait de la page, celle dont
+//! Chromium ne sert qu'un arbre réduit (LE-3 du registre). Un essai vert dit donc aussi que le
+//! geste tient sur cet arbre. Un bouton radio n'y offre pas son motif, et `choisir` y sort en 3 :
+//! l'essai du bouton radio attend d'abord l'arbre complet.
 //!
 //! Chaque essai du pointeur commence par `exiger_96_dpi` : ses points sont des positions CSS de la
 //! page, et ses comparaisons lisent la zone cliente depuis le processus des essais, qui n'est pas
@@ -289,12 +291,32 @@ fn choisir_attend_une_case_lente() {
 }
 
 /// `choisir` choisit un bouton radio, que `--dans` départage par son groupe : la page écrit le
-/// `change` de « Ronde », et la lecture le dit choisi.
+/// `change` de « Ronde », et la lecture le dit choisi. Le geste ne vient pas en première lecture :
+/// Chromium ne sert d'abord qu'un arbre réduit, où un bouton radio n'offre pas SelectionItem, et
+/// `choisir` y sort en 3, « l'élément n'offre ni Toggle ni SelectionItem », sans rien envoyer à la
+/// page (LE-3 du registre). L'essai attend donc que la lecture dise choisi le bouton « Toutes » du
+/// groupe, coché au chargement : c'est le témoin que l'arbre lu sert le choix des boutons radio.
+/// Il écrit chaque lecture faite pour cela : leur nombre dit quand l'arbre se complète. Cette
+/// attente se retire le jour où le domaine couvre la première lecture.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn choisir_un_bouton_radio_par_dans() {
     let appli = lancer_appli(APPLI, &[]);
     let profil = Profil::neuf("radio");
+    let mut lues = Vec::new();
+    let servi = sonder(DELAI, || {
+        lues.push(seule_ligne(&viser(
+            &profil,
+            "trouver",
+            &["--id", "forme-toutes"],
+        )));
+        lues.last().is_some_and(|l| etats(l).contains(&"choisi"))
+    });
+    eprintln!("le bouton coché au chargement, lecture après lecture : {lues:?}");
+    assert!(
+        servi,
+        "la lecture ne dit pas choisi le bouton coché au chargement : l'essai ne prouverait rien"
+    );
     let c = viser(
         &profil,
         "choisir",
