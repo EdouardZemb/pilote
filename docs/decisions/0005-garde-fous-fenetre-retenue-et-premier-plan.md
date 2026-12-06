@@ -5,6 +5,7 @@
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
 - **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point ; Verr. Maj lue sur un fil neuf ; les essais de bout en bout de la lecture et de la capture nommés dans « Confirmation »
+- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation »
 
 ## Contexte
 
@@ -804,7 +805,12 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   niveau et les touches précèdent la réponse de W, l'ouverture et l'arbre ; un hôte qui ne répond
   pas sort en 3 sans rien ouvrir ; l'arbre vide se sonde 2 s au plus ; l'ambiguïté, l'élément
   d'une fenêtre possédée écartée et le motif absent arrêtent avant tout appel qui agit ; le niveau
-  de P ne se relit pas.
+  de P ne se relit pas. De bout en bout, contre WebView2, chaque geste étant la première lecture
+  de la page : `tests/essais_gestes.rs`, `invoquer_un_bouton`,
+  `invoquer_un_element_sans_le_geste_sort_en_3`, `focaliser_porte_le_focus` et
+  `defilables_et_defiler` : `invoquer` donne à la page le clic du bouton, `focaliser` le focus de
+  la zone, `defiler` le défilement du cadre ; un élément sans le motif Invoke ou Scroll arrête en 3
+  sans que la page reçoive rien.
 - **La garde avant chaque appel qui agit, pas avant les sondes** (« Les gestes et l'ordre des
   gardes », « Le premier plan accepté ») : `src/domaine/automatisation.rs`,
   `premier_plan_juste_avant_chaque_agir`, `premier_plan_perdu_avant_le_geste`,
@@ -834,7 +840,16 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   premier plan perdu arrête la molette en comptant les crans partis ; chaque cran relit la zone et
   vise le point qu'elle donne ; les boutons inversés se lisent une fois, avant la première garde ;
   les touches de modification, avant et après l'activation, et le niveau de P arrêtent avant tout
-  envoi.
+  envoi. De bout en bout, à 96 DPI seulement : `tests/essais_gestes.rs`, `clic_clique_au_point`,
+  `clic_au_bord_du_bureau_virtuel`, `boutons_inverses_cliquent_a_gauche`, `clic_droit_et_double`,
+  `clic_refuse_un_point_recouvert`, `clic_hors_de_la_zone_cliente_sort_en_1` et
+  `molette_defile_la_roulette` : le pointeur arrive au pixel visé de la zone cliente, jusque sur la
+  dernière colonne du bureau virtuel ; un bouton d'une page de WebView2 reçoit le clic, le clic
+  droit, sans clic gauche, et le double clic ; les boutons inversés par `SwapMouseButton`, le clic
+  reste un clic gauche ; un point sous une fenêtre toujours au-dessus refuse sans que ni elle ni W
+  reçoive rien, et un point découvert de la même fenêtre passe ; un point hors de la zone refuse
+  sans que le pointeur bouge ; trois crans vers le bas descendent la liste sous le point, trois
+  vers le haut la ramènent en haut.
 - **La garde de chaque clic et de chaque cran** (« Le premier plan accepté ») :
   `src/domaine/pointeur.rs`, `premier_plan_juste_avant_chaque_envoi_du_pointeur` et
   `niveau_d_un_dialogue_sous_le_point` : chaque envoi d'un clic, d'un double clic et d'un cran suit

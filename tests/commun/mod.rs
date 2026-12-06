@@ -1,8 +1,9 @@
 //! Le module commun des essais de bout en bout : leurs dossiers et leurs profils jetables,
 //! l'application d'essai et ses copies, le teneur du verrou des gestes, `pilote` et les deux
 //! shells, et les lectures du bureau dont les essais jugent : le focus, les fenêtres, leurs
-//! rectangles, le pointeur, une capture relue, et les enfants d'une fenêtre dans l'automatisation.
-//! Ces essais pilotent le bureau, et seule
+//! rectangles, le pointeur, une capture relue, et les enfants d'une fenêtre dans l'automatisation ;
+//! et deux réglages du poste posés le temps d'un essai, Verr. Maj et les boutons de la souris
+//! inversés. Ces essais pilotent le bureau, et seule
 //! la CI les lance (`CLAUDE.md`) : chaque fonction publique, sauf `exiger_la_ci` elle-même, et
 //! chaque constructeur commencent par `exiger_la_ci`. Chaque processus lancé reçoit
 //! un profil jetable à lui. C'est le seul fichier d'essai qui lance un processus, ce que
@@ -82,6 +83,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::KEYBD_EVENT_FLAGS;
 use windows::Win32::UI::Input::KeyboardAndMouse::KEYBDINPUT;
 use windows::Win32::UI::Input::KeyboardAndMouse::KEYEVENTF_KEYUP;
 use windows::Win32::UI::Input::KeyboardAndMouse::SendInput;
+use windows::Win32::UI::Input::KeyboardAndMouse::SwapMouseButton;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_CAPITAL;
 use windows::Win32::UI::Input::KeyboardAndMouse::VkKeyScanExW;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
@@ -108,6 +110,7 @@ use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::Win32::UI::WindowsAndMessaging::SM_CXVIRTUALSCREEN;
 use windows::Win32::UI::WindowsAndMessaging::SM_CYVIRTUALSCREEN;
+use windows::Win32::UI::WindowsAndMessaging::SM_SWAPBUTTON;
 use windows::Win32::UI::WindowsAndMessaging::SM_XVIRTUALSCREEN;
 use windows::Win32::UI::WindowsAndMessaging::SM_YVIRTUALSCREEN;
 use windows::Win32::UI::WindowsAndMessaging::SW_MINIMIZE;
@@ -1285,6 +1288,42 @@ fn basculer_verr_maj() -> u32 {
     // SAFETY: chaque `INPUT` porte la variante du clavier que dit son type ; la taille passée est
     // celle d'un `INPUT`.
     unsafe { SendInput(&lot, TAILLE_INPUT) }
+}
+
+/// Les boutons de la souris échangés (`SwapMouseButton(TRUE)`) le temps de la garde : le réglage
+/// vaut pour toute la session de Windows, `pilote` compris. `Drop` les remet à leur place, sans
+/// paniquer, essai en échec compris : un runner laissé aux boutons inversés ferait cliquer à droite
+/// tout ce qui suit.
+pub struct BoutonsInverses;
+
+impl BoutonsInverses {
+    /// Échange les boutons de la souris. La garde naît avant l'appel : son `Drop` les remet même
+    /// si l'essai panique juste après. Le retour de `SwapMouseButton` dit l'état d'avant, pas la
+    /// réussite : qui pose la garde vérifie ensuite `boutons_sont_inverses`.
+    pub fn poser() -> BoutonsInverses {
+        exiger_la_ci();
+        let garde = BoutonsInverses;
+        // SAFETY: l'appel ne prend qu'un booléen, et rend l'état d'avant.
+        let _ = unsafe { SwapMouseButton(true) };
+        garde
+    }
+}
+
+impl Drop for BoutonsInverses {
+    /// Remet les boutons à leur place. Rien n'y panique : une panique pendant le déroulement d'un
+    /// essai déjà en échec avorterait tout le binaire des essais.
+    fn drop(&mut self) {
+        // SAFETY: l'appel ne prend qu'un booléen, et rend l'état d'avant.
+        let _ = unsafe { SwapMouseButton(false) };
+    }
+}
+
+/// Vrai si le réglage de la souris inverse ses boutons (`GetSystemMetrics`, `SM_SWAPBUTTON`), lu
+/// maintenant, comme `pilote` le lit : le témoin de `BoutonsInverses`.
+pub fn boutons_sont_inverses() -> bool {
+    exiger_la_ci();
+    // SAFETY: lecture d'une mesure du système, qui ne prend qu'un indice.
+    unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 }
 }
 
 /// La taille d'un `INPUT`, passée à `SendInput`. La compilation vérifie qu'elle tient dans un

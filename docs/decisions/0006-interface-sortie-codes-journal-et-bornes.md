@@ -5,6 +5,7 @@
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1 ; les sorties des lectures, la ligne d'un élément et ses clés dans leur ordre ; l'échéance unique de l'attente et le document de la page ; les codes et les messages des lectures ; « pas encore livrée » réservé aux sous-commandes de la tranche 3 ; la ligne `[Capture]` et ses clés, les codes et les messages de la capture ; les quatre messages de la règle du champ de KeePassXC à la place de son refus entier, et son focus illisible au 1
 - **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'algorithme de `choisir`, `defiler` vertical et le délai dépassé pendant le geste ; les codes et les messages des gestes de l'automatisation ; les codes et les messages de `clic` et de `molette` : le point hors de la zone cliente, hors de l'écran ou recouvert au 1, la zone cliente illisible et `pilote` non sensible au DPI au 3 ; les essais de bout en bout de la lecture et de la capture nommés dans « Confirmation »
+- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation »
 
 ## Contexte
 
@@ -577,7 +578,9 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `taper_accepte_un_texte_qui_commence_par_un_tiret` et `aide_des_crans_dit_le_sens` : les bornes
   de chaque option ; `--x`, `--y` et `--crans` négatifs ; chaque option de texte du sélecteur, de
   `valeur`, d'`arbre`, de la cible et de `taper` porte une valeur à tiret ; l'aide de `molette` dit
-  le sens des crans.
+  le sens des crans. De bout en bout : `tests/essais_gestes.rs`, `molette_defile_la_roulette` et
+  `clic_hors_de_la_zone_cliente_sort_en_1` : des crans négatifs descendent la liste sous le point,
+  des crans positifs la remontent ; un `--x` négatif passe l'analyse, et le geste le refuse.
 - **Verr. Maj illisible** (« Les codes de sortie », « Les messages ») : `src/domaine/gestes.rs`,
   `verr_maj_illisible_refuse` : avec `--comme-au-clavier`, 1 et « Verr. Maj illisible », mot pour
   mot, sans aucun geste.
@@ -599,7 +602,8 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `lecture_rend_raccourci_annonce_et_etat`, `focus_rend_l_element_focalise` et
   `valeur_lit_le_champ` : `arbre` commence par la fenêtre et rend la page ; `raccourci`, `etat` et
   `annonce` passent d'une propriété lue par la couche Windows à leur clé ; `focus` et `valeur`
-  rendent la valeur du champ, `valeur=""` s'il est vide.
+  rendent la valeur du champ, `valeur=""` s'il est vide. `tests/essais_gestes.rs`,
+  `defilables_et_defiler` : `defilables` rend la ligne du cadre qui défile.
 - **L'attente** (« L'attente ») : `src/domaine/lectures.rs`, `lecture_sonde_un_document_vide`,
   `document_vide_rend_ce_qu_il_a_apres_2_s`, `trouver_sur_un_document_vide_tient_sa_borne`,
   `trouver_attend_un_element_qui_arrive`, `focus_avec_selecteur_et_attente`,
@@ -650,7 +654,14 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   sort en 0 sans ligne ; la sonde relit l'état tout de suite puis toutes les 100 ms, 2 s au plus,
   après chaque bascule ; un état indéterminé, avant ou après la première bascule, se rebascule une
   fois ; un élément déjà coché ou choisi ne reçoit rien ; un élément disparu pendant la sonde sort
-  en 2 sans attendre ; `defiler` vise le seul vertical.
+  en 2 sans attendre ; `defiler` vise le seul vertical. De bout en bout, contre WebView2 :
+  `tests/essais_gestes.rs`, `invoquer_un_bouton`, `focaliser_porte_le_focus`,
+  `choisir_coche_une_case`, `choisir_attend_une_case_lente`, `choisir_un_bouton_radio_par_dans`,
+  `element_disparu_sort_en_2` et `defilables_et_defiler` : chaque geste sort en 0 sans ligne ;
+  `choisir` coche une case décochée, et ne touche pas à une case cochée ; il attend l'état d'une
+  case qui ne se coche que 300 ms après son clic, sans la rebasculer ; il choisit un bouton radio
+  que `--dans` départage ; une case que son clic retire de la page sort en 2 ; `defiler --a 100`
+  mène le cadre en bas sans lui donner le focus, qu'il peut prendre.
 - **Les codes et les messages des gestes de l'automatisation** (« Les codes de sortie », « Les
   messages ») : `src/domaine/automatisation.rs`, `premier_plan_perdu_avant_le_geste`,
   `seconde_bascule_rejuge_le_premier_plan`, `invoquer_un_element_sans_le_geste_sort_en_3`,
@@ -658,7 +669,10 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `choisir_sort_en_3_apres_deux_bascules`, `delai_pendant_le_geste_dit_qu_il_a_pu_agir`,
   `element_disparu_sort_en_2`, `invoquer_un_element_inactif_sort_en_3` et
   `gestes_exigent_un_selecteur` : chaque message, mot pour mot, à son code, le refus du premier
-  plan avec le compte des appels partis et prévus.
+  plan avec le compte des appels partis et prévus. De bout en bout : `tests/essais_gestes.rs`,
+  `invoquer_un_element_sans_le_geste_sort_en_3`, `element_disparu_sort_en_2` et
+  `defilables_et_defiler` : le motif Invoke ou Scroll absent au 3, l'élément disparu au 2, mot pour
+  mot.
 - **Les messages de KeePassXC** (« Les codes de sortie », « Les messages ») :
   `src/domaine/gestes.rs`, `keepassxc_refuse_un_texte_qui_porte_une_tabulation`,
   `keepassxc_refuse_taper_dans_un_champ_de_mot_de_passe`,
@@ -670,7 +684,10 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `zone_cliente_illisible_sort_en_3`, `pointeur_sans_dpi_par_ecran_sort_en_3`,
   `molette_s_arrete_quand_le_premier_plan_change`, `clic_insere_en_partie_relache_le_bouton` et
   `clic_non_insere_sort_en_3` : chaque message, mot pour mot, à son code, un point négatif refusé
-  par le geste, le refus du premier plan avec le compte des crans partis.
+  par le geste, le refus du premier plan avec le compte des crans partis. De bout en bout, à
+  96 DPI seulement : `tests/essais_gestes.rs`, `clic_refuse_un_point_recouvert` et
+  `clic_hors_de_la_zone_cliente_sort_en_1` : le point recouvert et le point hors de la zone cliente
+  au 1, mot pour mot, ce dernier avec la taille de la zone que les essais lisent de leur côté.
 
 ## Révision
 
