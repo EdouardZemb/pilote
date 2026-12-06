@@ -557,9 +557,9 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   ancêtres, si bien qu'un candidat dont la ligne dit `dans=X` répond à `--dans X`. De bout en
   bout, sur une page de WebView2 : `tests/essais_lecture.rs`, `trois_toutes_departages_par_dans` et
   `groupes_emboites_de_meme_nom` : trois boutons radio de même nom portent chacun le `dans` de leur
-  groupe et leur rang, `--dans` n'en garde qu'un, et un geste sans départage sort en 2 ; deux
-  groupes emboîtés de même nom comptent tous deux pour `--dans`, et `arbre --dans` montre le plus
-  extérieur, le second indenté sous lui.
+  groupe et leur rang, `--dans` n'en garde qu'un, et un geste sans départage sort en 2 ; de deux
+  groupes emboîtés de même nom, `--dans` garde les cases des deux, et `arbre --dans` ne montre
+  qu'un sous-arbre, celui du plus extérieur, le second indenté sous lui.
 - **Un seul élément, sinon 2** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
   `choisir_un_refuse_l_ambiguite_et_le_rang_au_dela` et
   `rang_sans_candidat_dit_qu_aucun_element_ne_repond` : l'unique candidat sans `--rang`, le r-ième
@@ -610,10 +610,12 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   peuvent changer se rejouent, l'ambiguïté, le mot de passe, le motif absent et l'élément disparu
   arrêtent tout de suite. De bout en bout : `tests/essais_lecture.rs`,
   `lecture_sonde_un_document_vide`, `trouver_attend_un_element_qui_arrive` et
-  `valeur_lit_le_champ` : sitôt la page prête, l'arbre que Chromium ne bâtit qu'à la première
-  requête se sonde jusqu'à porter la page ; `trouver --attendre` rend un bouton qui arrive une
-  seconde après ; `valeur --egale --attendre` attend la valeur tapée, et une autre valeur sort
-  en 2.
+  `valeur_lit_le_champ` : sitôt la page prête, la première lecture rend la fenêtre et la page,
+  sans rien sur la sortie d'erreur ; `trouver --attendre` rend un bouton qui arrive une seconde
+  après ; `valeur --egale` accepte la valeur tapée, et une autre valeur sort en 2. Sur le runner,
+  le document n'est pas vide à la première lecture : la sonde n'y joue pas, et le domaine seul la
+  tient. Cette première lecture rend un arbre réduit, que la suivante complète, et qu'aucune
+  règle n'attend encore (LE-3 du registre).
 - **Les codes et les messages des lectures** (« Les codes de sortie », « Les messages ») :
   `src/domaine/lectures.rs`, `focus_hors_de_la_fenetre_visee_sort_en_1`,
   `valeur_refuse_un_mot_de_passe_meme_avec_egale`, `focus_avec_selecteur_et_attente`,

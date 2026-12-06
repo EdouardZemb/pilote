@@ -10,11 +10,11 @@
 //! bien une lecture qui attend (`--attendre`) précède la lecture unique qu'on juge. Une preuve
 //! négative a son témoin : une précondition vérifiée, qui la rend probante.
 //!
-//! La première lecture d'une application la trouve aussi incomplète : Chromium ne sert d'abord
-//! qu'un arbre réduit, sans le choix d'un bouton radio ni un paragraphe vide, puis le complète
-//! parce qu'un client l'a lu (run 47708424948 de la CI). Un essai qui compare deux arbres lit donc
-//! le premier une fois posé (`arbre_pose`), et `lecture_sonde_un_document_vide` écrit ce que les
-//! lectures suivantes changent.
+//! La première lecture d'une application la trouve aussi incomplète : sur le runner, Chromium ne
+//! sert d'abord qu'un arbre réduit, sans le choix d'un bouton radio ni un paragraphe vide, et la
+//! lecture suivante, 100 ms après, le rend complet (LE-3 du registre). Un essai qui compare deux
+//! arbres lit donc le premier une fois posé (`arbre_pose`), et `lecture_sonde_un_document_vide`
+//! écrit ce qui sépare la première lecture de l'arbre posé.
 
 #![cfg(windows)]
 
@@ -38,6 +38,7 @@ use commun::proprietaire_de;
 use commun::rectangle;
 use commun::sonder;
 use commun::zone_cliente;
+use std::fs;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
@@ -55,10 +56,6 @@ const NE_REPOND_PAS: &str = "échec du système : la fenêtre ne répond pas";
 /// Le plus long qu'une lecture met à refuser un hôte figé, ou à rendre l'arbre d'une page figée :
 /// la réponse de la fenêtre s'attend 2 s, et la lecture ne doit jamais attendre la fin du gel.
 const GEL_MAX: Duration = Duration::from_secs(6);
-
-/// Le temps pendant lequel `lecture_sonde_un_document_vide` relit l'arbre après sa première
-/// lecture, pour écrire ce qui s'y complète.
-const SUITE: Duration = Duration::from_secs(2);
 
 /// La durée du gel de l'hôte et de celui de la page, que l'application d'essai fixe.
 const GEL: Duration = Duration::from_secs(8);
@@ -204,13 +201,12 @@ fn attendre_le_clic(appli: &Appli, id: &str) {
     assert!(recu, "aucun clic de {id} : {:?}", appli.lignes());
 }
 
-/// Sitôt `pret`, l'arbre de Chromium n'est pas encore bâti : il ne l'est qu'à la première requête,
-/// et la lecture sonde le document vide jusqu'à ce qu'il porte la page. `arbre` rend la fenêtre en
-/// tête, puis la page, sans rien sur la sortie d'erreur. L'arbre lu s'écrit sur la sortie d'erreur
-/// de l'essai : c'est la première lecture de l'automatisation sur le runner, et les essais suivants
-/// se lisent contre lui. Puis l'essai relit l'arbre pendant 2 s, et écrit, sans en juger, ce que
-/// chaque lecture change à la précédente : la première lecture ne rend qu'un arbre réduit, que
-/// Chromium complète ensuite.
+/// Sitôt `pret`, la première lecture de l'automatisation rend la fenêtre en tête, puis la page,
+/// sans rien sur la sortie d'erreur. Sur le runner, le document n'est déjà plus vide à cette
+/// lecture, qui ne dure pas plus qu'une autre : l'essai exerce la couche, pas la sonde du document
+/// vide, que le domaine tient seul. L'arbre lu s'écrit sur la sortie d'erreur de l'essai, et les
+/// essais suivants se lisent contre lui. Il est réduit : l'essai lit ensuite l'arbre posé, et écrit
+/// ce qui les sépare.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn lecture_sonde_un_document_vide() {
@@ -236,31 +232,20 @@ fn lecture_sonde_un_document_vide() {
         "{lignes:?}"
     );
     assert_eq!(a.message(), "");
-    let debut = Instant::now();
-    let mut precedent = lignes;
-    while debut.elapsed() < SUITE {
-        let lu = lire_l_arbre(&profil);
-        let (parues, disparues) = ecart(&precedent, &lu);
-        if !parues.is_empty() || !disparues.is_empty() {
-            eprintln!(
-                "{} ms après la première lecture, {} lignes ; parues : {parues:?} ; disparues : \
-                 {disparues:?}",
-                debut.elapsed().as_millis(),
-                lu.len()
-            );
-        }
-        precedent = lu;
-    }
+    let pose = arbre_pose(&profil);
+    let (parues, disparues) = ecart(&lignes, &pose);
     eprintln!(
-        "après {} ms : {} lignes",
-        SUITE.as_millis(),
-        precedent.len()
+        "l'arbre posé, {} lignes ; parues depuis la première lecture : {parues:?} ; disparues : \
+         {disparues:?}",
+        pose.len()
     );
 }
 
 /// Trois champs d'une ligne passent, dans la couche, d'une propriété en cache à une clé : le
-/// raccourci de la recherche, l'état de la case, et l'annonce du paragraphe vivant, lue après
-/// qu'« Annoncer » y a écrit.
+/// raccourci de la recherche, l'état de la case, et l'annonce du paragraphe vivant. Ce paragraphe
+/// porte `annonce=polite` dès le chargement : l'essai ne prouve pas ce qu'« Annoncer » y écrit, et
+/// `--attendre` couvre aussi l'arbre réduit de la première lecture, qui ne porte pas le paragraphe
+/// vide.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn lecture_rend_raccourci_annonce_et_etat() {
@@ -358,8 +343,8 @@ fn trois_toutes_departages_par_dans() {
     );
 }
 
-/// Deux groupes emboîtés du même nom : `--dans Options` compte les cases des deux, et `arbre --dans
-/// Options` montre le plus extérieur, le second indenté sous lui.
+/// Deux groupes emboîtés du même nom : `--dans Options` garde les cases des deux, et `arbre --dans
+/// Options` ne montre qu'un sous-arbre, celui du plus extérieur, le second indenté sous lui.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn groupes_emboites_de_meme_nom() {
@@ -384,6 +369,14 @@ fn groupes_emboites_de_meme_nom() {
         lignes
             .first()
             .is_some_and(|l| l.starts_with("[Group] <Options>")),
+        "{lignes:?}"
+    );
+    assert_eq!(
+        lignes
+            .iter()
+            .filter(|l| l.starts_with("[Group] <Options>"))
+            .count(),
+        1,
         "{lignes:?}"
     );
     assert!(
@@ -501,8 +494,9 @@ fn arbre_ecarte_une_fenetre_possedee_d_un_autre_processus() {
     assert_eq!(depart_apres, depart_avant);
 }
 
-/// `valeur` lit le champ : `--egale` attend la valeur tapée, la lecture unique la rend, et une
-/// autre valeur sort en 2.
+/// `valeur` lit le champ : `--egale` accepte la valeur tapée, la lecture unique la rend, et une
+/// autre valeur sort en 2. L'essai attend la saisie avant de lire : il ne prouve pas l'attente de
+/// `--egale`, que le domaine tient.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn valeur_lit_le_champ() {
@@ -617,7 +611,9 @@ fn relire(chemin: &Path, ligne: &str) -> (u32, Vec<u8>) {
 /// La capture prend la fenêtre retenue, jamais l'écran : sous une copie d'une autre couleur, posée
 /// par-dessus elle et toujours au-dessus, le centre de la zone cliente de l'image porte la couleur
 /// de l'application, pas celle de la copie. Le témoin : la copie couvre bien ce point à l'écran.
-/// Puis une seconde capture au même chemin remplace le fichier, ce que la couche seule fait.
+/// L'image est à l'endroit : la barre de titre est en haut, et le bloc à la place symétrique du
+/// bas. Puis une seconde capture au même chemin remplace le fichier, ce que la couche seule fait :
+/// le chemin porte d'abord un leurre, qui n'est pas un PNG et qui est plus long que deux images.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn capture_relue() {
@@ -661,13 +657,44 @@ fn capture_relue() {
         "le centre de la zone cliente vaut {lu:02x?}, pas {attendu:02x?} à 8 près (noir : rien \
          n'est rendu ; cc6633 : la copie du dessus) ; {ligne}"
     );
+    // Une image rendue de bas en haut porterait le bloc en haut, et la barre de titre en bas.
+    let milieu = largeur / 2;
+    let marge = u32::try_from(zy).expect("une zone dans l'image") / 2;
+    assert!(
+        marge > 0,
+        "aucune barre de titre au-dessus de la zone cliente : l'essai ne prouverait rien ; {ligne}"
+    );
+    let haut = pixel(&pixels, largeur, milieu, marge);
+    let bas = pixel(
+        &pixels,
+        largeur,
+        milieu,
+        nombre(&ligne, "hauteur") - 1 - marge,
+    );
+    assert!(
+        bas.iter().zip(attendu).all(|(c, a)| c.abs_diff(a) <= 8),
+        "le bas de l'image vaut {bas:02x?}, pas le bloc : l'essai ne prouverait rien ; {ligne}"
+    );
+    assert!(
+        haut.iter().zip(attendu).any(|(c, a)| c.abs_diff(a) > 8),
+        "le haut de l'image vaut {haut:02x?}, la couleur du bloc : l'image est renversée ; {ligne}"
+    );
+    let premiere = fs::metadata(&chemin).expect("la première capture").len();
+    let longueur = 2 * premiere + 4096;
+    let leurre = vec![b'x'; usize::try_from(longueur).expect("une longueur")];
+    fs::write(&chemin, &leurre).expect("écrire le leurre");
     let seconde = seule_ligne(&capturer(&profil, "capture.png"));
     relire(&chemin, &seconde);
+    let apres = fs::metadata(&chemin).expect("la seconde capture").len();
+    assert!(
+        apres < longueur,
+        "le fichier fait {apres} octets, autant que le leurre : la capture ne l'a pas tronqué"
+    );
 }
 
 /// L'image est rognée au cadre de DWM, sans l'ombre ni la bordure invisible du rectangle de la
-/// fenêtre, et la zone cliente se dit depuis le coin de l'image rognée. Le rectangle de la fenêtre
-/// s'écrit sur la sortie d'erreur : là où il égale le cadre, il n'y avait rien à rogner.
+/// fenêtre, et la zone cliente se dit depuis le coin de l'image rognée. Le témoin : le rectangle de
+/// la fenêtre déborde le cadre de DWM, sans quoi il n'y aurait rien à rogner.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn capture_rogne_l_ombre() {
@@ -677,11 +704,16 @@ fn capture_rogne_l_ombre() {
     let ligne = seule_ligne(&capturer(&profil, "rognee.png"));
     let (cx, cy, cl, ch) = cadre_dwm(&appli);
     let (zx, zy, zl, zh) = zone_cliente(&appli);
+    let fenetre = rectangle(&appli);
     eprintln!(
-        "fenêtre {:?}, cadre de DWM {:?}, zone cliente {:?} ; {ligne}",
-        rectangle(&appli),
+        "fenêtre {fenetre:?}, cadre de DWM {:?}, zone cliente {:?} ; {ligne}",
         (cx, cy, cl, ch),
         (zx, zy, zl, zh)
+    );
+    assert!(
+        fenetre != (cx, cy, cl, ch),
+        "le rectangle de la fenêtre égale le cadre de DWM : rien n'est à rogner, et l'essai ne \
+         prouverait rien ({fenetre:?})"
     );
     let (largeur, hauteur, _) = image_png(&profil.racine.join("rognee.png"));
     assert_eq!((largeur, hauteur), (cl, ch), "{ligne}");
@@ -763,8 +795,9 @@ fn capture_d_un_hote_fige_sort_en_3() {
     assert!(!profil.racine.join("figee.png").exists());
 }
 
-/// La page figée, l'hôte répond encore : `arbre` rend l'arbre d'avant, que le navigateur sert
-/// depuis sa copie, sans attendre la fin du gel. Le témoin : la page se fige 8 s à partir de son
+/// La page figée, l'hôte répond encore : `arbre` rend l'arbre d'avant, ligne pour ligne, que le
+/// navigateur sert depuis sa copie, sans attendre la fin du gel. L'arbre d'avant se lit une fois
+/// posé (`arbre_pose`). Le témoin : la page se fige 8 s à partir de son
 /// clic, et l'arbre est rendu moins de 8 s après le départ de l'`invoquer` qui clique : la page
 /// était encore figée.
 #[ignore = "il pilote le bureau : la CI le lance"]
@@ -772,8 +805,7 @@ fn capture_d_un_hote_fige_sort_en_3() {
 fn arbre_d_une_page_figee_rend_l_arbre_d_avant() {
     let appli = lancer_appli(APPLI, &[]);
     let profil = Profil::neuf("page-figee");
-    let avant = viser(&profil, "arbre", &[]);
-    assert_eq!(avant.code, 0, "{}", avant.message());
+    let avant = arbre_pose(&profil);
     let depart = Instant::now();
     let f = viser(
         &profil,
@@ -795,10 +827,16 @@ fn arbre_d_une_page_figee_rend_l_arbre_d_avant() {
     );
     assert_eq!(a.code, 0, "{}", a.message());
     assert!(a.duree < GEL_MAX, "{:?}", a.duree);
+    let lignes = a.lignes();
     assert!(
-        ligne_qui_commence(&a.lignes(), "[Button] <Départ>").is_some(),
-        "{:?}",
-        a.lignes()
+        ligne_qui_commence(&lignes, "[Button] <Départ>").is_some(),
+        "{lignes:?}"
+    );
+    let (parues, disparues) = ecart(&avant, &lignes);
+    assert!(
+        lignes == avant,
+        "l'arbre de la page figée n'est pas celui d'avant ; parues : {parues:?} ; disparues : \
+         {disparues:?}"
     );
     assert!(
         ecoule < GEL,

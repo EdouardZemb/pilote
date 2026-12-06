@@ -700,9 +700,9 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `tests/essais_lecture.rs`, `arbre_d_un_hote_fige_sort_en_3`,
   `arbre_d_une_page_figee_rend_l_arbre_d_avant` et
   `arbre_et_capture_d_arriere_plan_laissent_le_premier_plan` : l'hôte figé, `arbre` sort en 3 en
-  moins de 6 s, sans attendre la fin du gel ; la page seule figée, il rend l'arbre que le
-  navigateur garde ; lire et capturer une fenêtre d'arrière-plan laissent le premier plan à celle
-  qui le tient.
+  moins de 6 s, sans attendre la fin du gel ; la page seule figée, il rend l'arbre d'avant, ligne
+  pour ligne, que le navigateur garde ; lire et capturer une fenêtre d'arrière-plan laissent le
+  premier plan à celle qui le tient.
 - **`focus` dans la fenêtre retenue** (« Ce qu'on lit reste dans la fenêtre retenue ») :
   `src/domaine/lectures.rs`, `focus_hors_de_la_fenetre_visee_sort_en_1`,
   `focus_lit_l_arbre_du_dialogue_accepte` et `rejoue_et_arrete_selon_l_attente` : un premier plan
@@ -756,9 +756,10 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   bout, à 96 DPI seulement : `tests/essais_lecture.rs`, `capture_relue`, `capture_rogne_l_ombre`,
   `capture_refuse_une_fenetre_reduite` et `capture_d_un_hote_fige_sort_en_3` : sous une autre
   fenêtre posée par-dessus elle et toujours au-dessus, l'image porte la couleur de la fenêtre
-  retenue, jamais celle de l'écran ; une seconde capture au même chemin remplace le fichier ;
-  l'image a la taille du cadre de DWM, et la zone cliente se dit depuis son coin ; la fenêtre
-  réduite et l'hôte figé n'écrivent rien.
+  retenue, jamais celle de l'écran, et elle est à l'endroit, la barre de titre en haut ; une
+  seconde capture au même chemin remplace le fichier, fût-il plus long et autre chose qu'un PNG ;
+  l'image a la taille du cadre de DWM, que le rectangle de la fenêtre déborde, et la zone cliente
+  se dit depuis son coin ; la fenêtre réduite et l'hôte figé n'écrivent rien.
 - **La garde d'une unité** (« Le premier plan accepté ») : `src/domaine/gestes.rs`,
   `premier_plan_verifie_avant_chaque_unite`, `premier_plan_juste_avant_chaque_envoi_du_clavier`,
   `garde_lit_entre_deux_puis_relit_le_premier_plan`,
