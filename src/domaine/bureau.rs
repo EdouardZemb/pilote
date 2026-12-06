@@ -173,7 +173,8 @@ pub trait Bureau: Disposition {
     /// document, lus d'un seul tenant, sans valeur ; la couche garde ces éléments jusqu'à la
     /// lecture suivante, et les autres méthodes les nomment par leur indice.
     fn lire_l_arbre(&mut self, f: IdFenetre) -> Result<Vec<ElementLu>, ErreurUia>;
-    /// Le focus du système, `None` s'il n'y en a aucun.
+    /// Le focus du système, `None` s'il n'y en a aucun. Son processus, son marquage ou son indice
+    /// qui ne se lisent pas font échouer la lecture : jamais une valeur par défaut.
     fn lire_le_focus(&mut self) -> Result<Option<FocusLu>, ErreurUia>;
     /// Le marquage courant de l'élément `i` (`CurrentIsPassword`) : une erreur, jamais `false` par
     /// défaut.

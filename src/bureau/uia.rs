@@ -124,8 +124,10 @@ pub struct Automatisation {
 /// L'erreur de l'appel `appel` : son code, le `HRESULT` lu en `u32`, et son texte, « <appel> :
 /// 0x<code> », en huit chiffres hexadécimaux majuscules, suivi de « : <message> » si Windows en
 /// donne un non vide ; ou « <appel> : rien rendu » pour `HRESULT(0)`, dont le message de Windows
-/// dirait « l'opération a réussi ». Le code s'écrit toujours : `FormatMessage` n'a aucun texte pour
-/// certains codes de l'automatisation, et en prête à d'autres un qui n'est pas le leur.
+/// dirait « l'opération a réussi ». Le message est celui de l'erreur que COM a laissée sur le fil,
+/// s'il y en a une, sinon celui de `FormatMessage` pour le code. Le code s'écrit toujours :
+/// `FormatMessage` n'a aucun texte pour certains codes de l'automatisation, et en prête à d'autres
+/// un qui n'est pas le leur.
 fn erreur(appel: &str, e: &Error) -> ErreurUia {
     let code = e.code().0 as u32;
     let message = e.message();
@@ -150,7 +152,8 @@ fn present<T>(appel: &str, lu: windows::core::Result<T>) -> Result<Option<T>, Er
     }
 }
 
-/// L'erreur d'une lecture de l'automatisation demandée, par `appel`, avant son ouverture.
+/// L'erreur d'une lecture de l'automatisation demandée avant son ouverture, par `appel`, la
+/// méthode du trait `Bureau` : « <appel> : automatisation non ouverte ».
 pub fn non_ouverte(appel: &str) -> ErreurUia {
     ErreurUia {
         code: NON_OUVERTE,
@@ -283,9 +286,11 @@ impl Automatisation {
     /// son marquage, lus en courant, et son indice parmi les éléments gardés (`CompareElements`),
     /// `None` s'il n'en est pas un. Une erreur de `CurrentProcessId` ou de `CurrentIsPassword` fait
     /// échouer la lecture : jamais le processus 0 ni « pas un mot de passe » par défaut. Une
-    /// comparaison qui échoue, celle d'un élément gardé qui a disparu depuis la lecture de
-    /// l'arbre, ne dit pas « c'est lui » : le focus qu'aucune comparaison ne reconnaît reste sans
-    /// indice, ce que le domaine refuse.
+    /// comparaison qui échoue ne dit ni « c'est lui » ni « ce n'est pas lui » : si un élément gardé
+    /// égale le focus, c'est son indice, quoi qu'aient rendu les comparaisons d'avant, celle d'un
+    /// élément disparu depuis la lecture de l'arbre comprise ; si aucun ne l'égale et qu'une
+    /// comparaison a échoué, l'indice ne s'est pas lu, et la première erreur fait échouer la
+    /// lecture, jamais « hors de l'arbre » par défaut.
     pub fn lire_le_focus(&self) -> Result<Option<FocusLu>, ErreurUia> {
         // SAFETY: le client, le focus rendu et les éléments gardés sont des interfaces vivantes de
         // ce fil.
@@ -299,11 +304,23 @@ impl Automatisation {
             let motdepasse = focus
                 .CurrentIsPassword()
                 .map_err(|e| erreur("CurrentIsPassword", &e))?;
-            let indice = self.elements.iter().position(|garde| {
-                self.client
-                    .CompareElements(&focus, garde)
-                    .is_ok_and(|egal| egal.as_bool())
-            });
+            let mut indice = None;
+            let mut ratee = None;
+            for (i, garde) in self.elements.iter().enumerate() {
+                match self.client.CompareElements(&focus, garde) {
+                    Ok(egal) if egal.as_bool() => {
+                        indice = Some(i);
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        ratee.get_or_insert(e);
+                    }
+                }
+            }
+            if let (None, Some(e)) = (indice, &ratee) {
+                return Err(erreur("CompareElements", e));
+            }
             Ok(Some(FocusLu {
                 pid: pid as u32,
                 motdepasse: motdepasse.as_bool(),
@@ -315,7 +332,7 @@ impl Automatisation {
     /// Le marquage courant de l'élément `i` (`CurrentIsPassword`) : une erreur reste une erreur,
     /// jamais « pas un mot de passe » par défaut.
     pub fn relire_le_marquage(&self, i: usize) -> Result<bool, ErreurUia> {
-        let element = self.element(i, "CurrentIsPassword")?;
+        let element = self.element(i, "relire_le_marquage")?;
         // SAFETY: l'élément gardé est une interface vivante de ce fil.
         unsafe { element.CurrentIsPassword() }
             .map(|marque| marque.as_bool())
@@ -326,7 +343,7 @@ impl Automatisation {
     /// `CurrentValue`, lue chez le fournisseur. Le domaine ne l'appelle qu'après avoir relu le
     /// marquage de l'élément, et jamais pour un élément marqué.
     pub fn lire_la_valeur(&self, i: usize) -> Result<String, ErreurUia> {
-        let element = self.element(i, "CurrentValue")?;
+        let element = self.element(i, "lire_la_valeur")?;
         let motif: IUIAutomationValuePattern = motif_exige(element, UIA_ValuePatternId)?;
         // SAFETY: le motif est une interface vivante de ce fil.
         unsafe { motif.CurrentValue() }
@@ -337,7 +354,7 @@ impl Automatisation {
     /// L'état courant de l'élément `i` : `CurrentToggleState` et `CurrentIsSelected` de ses motifs
     /// en cache, `None` pour un motif qu'il n'offre pas.
     pub fn relire_l_etat(&self, i: usize) -> Result<EtatLu, ErreurUia> {
-        let element = self.element(i, "CurrentToggleState")?;
+        let element = self.element(i, "relire_l_etat")?;
         // SAFETY: les motifs sont des interfaces vivantes de ce fil.
         unsafe {
             let coche = motif::<IUIAutomationTogglePattern>(element, UIA_TogglePatternId)?
@@ -391,7 +408,8 @@ impl Automatisation {
     }
 
     /// L'élément gardé d'indice `i` ; un indice hors de la dernière lecture rend `E_INVALIDARG`,
-    /// « <appel> : indice hors de l'arbre ».
+    /// « <appel> : indice hors de l'arbre », `appel` étant la méthode du trait `Bureau` qui le
+    /// demande, comme pour `non_ouverte` : aucun appel de Windows n'est parti.
     fn element(&self, i: usize, appel: &str) -> Result<&IUIAutomationElement, ErreurUia> {
         self.elements.get(i).ok_or_else(|| ErreurUia {
             code: INDICE_HORS_DE_L_ARBRE,

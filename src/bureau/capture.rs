@@ -77,7 +77,8 @@ impl Drop for Dessin {
 /// `PrintWindow` (`PW_RENDERFULLCONTENT`, qui rend aussi ce que DWM compose, une WebView comprise)
 /// dans une section DIB de la taille du rectangle, puis le cadre de DWM et la zone cliente. Les
 /// bits ne se lisent qu'après `GdiFlush`, comme `CreateDIBSection` l'exige, et se copient avant que
-/// la section soit rendue.
+/// la section soit rendue. Un rectangle sans surface rend l'image qu'il a, sans pixel, que le
+/// domaine dit vide : GDI ne bâtit aucune section de taille nulle.
 pub fn capturer(f: IdFenetre) -> Result<Image, ErreurSysteme> {
     let fenetre = hwnd_de(f);
     let mut rectangle = RECT::default();
@@ -85,15 +86,27 @@ pub fn capturer(f: IdFenetre) -> Result<Image, ErreurSysteme> {
     unsafe { GetWindowRect(fenetre, &raw mut rectangle) }
         .map_err(|e| ErreurSysteme(format!("GetWindowRect : {e}")))?;
     let lue = rect_de(rectangle);
-    let (largeur, hauteur) = (
-        i32::try_from(lue.largeur).unwrap_or(i32::MAX),
-        i32::try_from(lue.hauteur).unwrap_or(i32::MAX),
-    );
-    let octets = usize::try_from(lue.largeur)
+    // La taille de la section, celle de l'image rendue et le nombre d'octets copiés viennent des
+    // deux mêmes entiers, `largeur` et `hauteur`, de 0 à `i32::MAX` : la copie ne lit jamais plus
+    // que ce que la section porte.
+    let trop_grande = || ErreurSysteme("capture : image trop grande".into());
+    let largeur = i32::try_from(lue.largeur).map_err(|_| trop_grande())?;
+    let hauteur = i32::try_from(lue.hauteur).map_err(|_| trop_grande())?;
+    let octets = usize::try_from(largeur)
         .ok()
-        .zip(usize::try_from(lue.hauteur).ok())
+        .zip(usize::try_from(hauteur).ok())
         .and_then(|(l, h)| l.checked_mul(h)?.checked_mul(OCTETS_PAR_PIXEL))
-        .ok_or_else(|| ErreurSysteme("capture : image trop grande".into()))?;
+        .ok_or_else(trop_grande)?;
+    if octets == 0 {
+        return Ok(Image {
+            largeur: lue.largeur,
+            hauteur: lue.hauteur,
+            bgra: Vec::new(),
+            fenetre: lue,
+            cadre: cadre(fenetre),
+            client: zone_cliente(f),
+        });
+    }
 
     // SAFETY: sans contexte donné, GDI en crée un en mémoire, compatible avec l'écran, que
     // `Dessin` supprime.
@@ -133,7 +146,9 @@ pub fn capturer(f: IdFenetre) -> Result<Image, ErreurSysteme> {
             0,
         )
     }
-    .map_err(|e| ErreurSysteme(format!("CreateDIBSection : {e}")))?;
+    // GDI ne pose pas toujours la dernière erreur du fil : celle que la crate en tire dirait alors
+    // « l'opération a réussi », et le nom de l'appel suffit.
+    .map_err(|_| ErreurSysteme("CreateDIBSection".into()))?;
     dessin.section = Some(section);
     if bits.is_null() {
         return Err(ErreurSysteme("CreateDIBSection : aucun bit".into()));
@@ -146,8 +161,9 @@ pub fn capturer(f: IdFenetre) -> Result<Image, ErreurSysteme> {
     }
     dessin.avant = Some(avant);
     imprimer(fenetre, contexte)?;
-    // SAFETY: `GdiFlush` ne prend rien ; après lui, `bits` porte `octets` octets que la section
-    // tient en vie tant que `dessin` vit, et que rien d'autre n'écrit.
+    // SAFETY: `GdiFlush` ne prend rien ; après lui, `bits` porte les `octets` octets de la section,
+    // `largeur` × `hauteur` pixels de 32 bits, sans bourrage, bâtie plus haut sur ces deux mêmes
+    // entiers ; la section les tient en vie tant que `dessin` vit, et rien d'autre ne les écrit.
     let bgra = unsafe {
         let _ = GdiFlush();
         core::slice::from_raw_parts(bits.cast::<u8>().cast_const(), octets).to_vec()
