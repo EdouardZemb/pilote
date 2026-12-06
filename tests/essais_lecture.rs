@@ -12,9 +12,9 @@
 //!
 //! La première lecture d'une application la trouve aussi incomplète : sur le runner, Chromium ne
 //! sert d'abord qu'un arbre réduit, sans le choix d'un bouton radio ni un paragraphe vide, et la
-//! lecture suivante, 100 ms après, le rend complet (LE-3 du registre). Un essai qui compare deux
-//! arbres lit donc le premier une fois posé (`arbre_pose`), et `lecture_sonde_un_document_vide`
-//! écrit ce qui sépare la première lecture de l'arbre posé.
+//! lecture suivante le rend complet (LE-3 du registre). Un essai qui compare deux arbres lit donc
+//! le premier une fois posé (`arbre_pose`), et `lecture_sonde_un_document_vide` écrit ce qui
+//! sépare la première lecture de l'arbre posé.
 
 #![cfg(windows)]
 
@@ -56,6 +56,10 @@ const NE_REPOND_PAS: &str = "échec du système : la fenêtre ne répond pas";
 /// Le plus long qu'une lecture met à refuser un hôte figé, ou à rendre l'arbre d'une page figée :
 /// la réponse de la fenêtre s'attend 2 s, et la lecture ne doit jamais attendre la fin du gel.
 const GEL_MAX: Duration = Duration::from_secs(6);
+
+/// Le temps que `lecture_sonde_un_document_vide` laisse à une seconde application, après son
+/// `pret`, avant de la lire pour la première fois.
+const TARD: Duration = Duration::from_secs(2);
 
 /// La durée du gel de l'hôte et de celui de la page, que l'application d'essai fixe.
 const GEL: Duration = Duration::from_secs(8);
@@ -203,10 +207,12 @@ fn attendre_le_clic(appli: &Appli, id: &str) {
 
 /// Sitôt `pret`, la première lecture de l'automatisation rend la fenêtre en tête, puis la page,
 /// sans rien sur la sortie d'erreur. Sur le runner, le document n'est déjà plus vide à cette
-/// lecture, qui ne dure pas plus qu'une autre : l'essai exerce la couche, pas la sonde du document
-/// vide, que le domaine tient seul. L'arbre lu s'écrit sur la sortie d'erreur de l'essai, et les
-/// essais suivants se lisent contre lui. Il est réduit : l'essai lit ensuite l'arbre posé, et écrit
-/// ce qui les sépare.
+/// lecture, qui ne dure pas un pas de sonde de plus qu'une autre : l'essai exerce la couche, pas la
+/// sonde du document vide, que le domaine tient seul. L'arbre lu s'écrit sur la sortie d'erreur de
+/// l'essai, et les essais suivants se lisent contre lui. Il est réduit : l'essai lit ensuite
+/// l'arbre posé, et écrit ce qui les sépare. Puis il lit une seconde application pour la première
+/// fois 2 s après son `pret`, et écrit, sans en juger, si son arbre est encore réduit : c'est ce
+/// qui dit si l'arbre se complète avec le temps, ou parce qu'un client l'a lu.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn lecture_sonde_un_document_vide() {
@@ -239,13 +245,26 @@ fn lecture_sonde_un_document_vide() {
          {disparues:?}",
         pose.len()
     );
+    let _tardive = lancer_appli("autre", &[]);
+    thread::sleep(TARD);
+    let t = pilote(&profil, &["arbre", "--fenetre", "autre"], None);
+    let tardives = t.lignes();
+    eprintln!(
+        "première lecture {} ms après `pret` : code {}, {} lignes, le paragraphe vide {}",
+        TARD.as_millis(),
+        t.code,
+        tardives.len(),
+        if ligne_qui_commence(&tardives, "[Group] id=annonce").is_some() {
+            "présent"
+        } else {
+            "absent"
+        }
+    );
 }
 
 /// Trois champs d'une ligne passent, dans la couche, d'une propriété en cache à une clé : le
 /// raccourci de la recherche, l'état de la case, et l'annonce du paragraphe vivant. Ce paragraphe
-/// porte `annonce=polite` dès le chargement : l'essai ne prouve pas ce qu'« Annoncer » y écrit, et
-/// `--attendre` couvre aussi l'arbre réduit de la première lecture, qui ne porte pas le paragraphe
-/// vide.
+/// porte `annonce=polite` dès le chargement : l'essai ne prouve pas ce qu'« Annoncer » y écrit.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn lecture_rend_raccourci_annonce_et_etat() {
@@ -672,12 +691,12 @@ fn capture_relue() {
         nombre(&ligne, "hauteur") - 1 - marge,
     );
     assert!(
-        bas.iter().zip(attendu).all(|(c, a)| c.abs_diff(a) <= 8),
-        "le bas de l'image vaut {bas:02x?}, pas le bloc : l'essai ne prouverait rien ; {ligne}"
-    );
-    assert!(
         haut.iter().zip(attendu).any(|(c, a)| c.abs_diff(a) > 8),
         "le haut de l'image vaut {haut:02x?}, la couleur du bloc : l'image est renversée ; {ligne}"
+    );
+    assert!(
+        bas.iter().zip(attendu).all(|(c, a)| c.abs_diff(a) <= 8),
+        "le bas de l'image vaut {bas:02x?}, pas le bloc : l'essai ne prouverait rien ; {ligne}"
     );
     let premiere = fs::metadata(&chemin).expect("la première capture").len();
     let longueur = 2 * premiere + 4096;
@@ -711,8 +730,8 @@ fn capture_rogne_l_ombre() {
         (zx, zy, zl, zh)
     );
     assert!(
-        fenetre != (cx, cy, cl, ch),
-        "le rectangle de la fenêtre égale le cadre de DWM : rien n'est à rogner, et l'essai ne \
+        fenetre.2 > cl || fenetre.3 > ch,
+        "le rectangle de la fenêtre ne déborde pas le cadre : rien n'est à rogner, et l'essai ne \
          prouverait rien ({fenetre:?})"
     );
     let (largeur, hauteur, _) = image_png(&profil.racine.join("rognee.png"));
@@ -797,9 +816,9 @@ fn capture_d_un_hote_fige_sort_en_3() {
 
 /// La page figée, l'hôte répond encore : `arbre` rend l'arbre d'avant, ligne pour ligne, que le
 /// navigateur sert depuis sa copie, sans attendre la fin du gel. L'arbre d'avant se lit une fois
-/// posé (`arbre_pose`). Le témoin : la page se fige 8 s à partir de son
-/// clic, et l'arbre est rendu moins de 8 s après le départ de l'`invoquer` qui clique : la page
-/// était encore figée.
+/// posé (`arbre_pose`). Le témoin : la page se fige 8 s à partir de son clic, sa ligne `fige`
+/// partant juste avant la boucle qui la fige, et l'arbre est rendu moins de 8 s après le départ de
+/// l'`invoquer` qui clique : la page était encore figée.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn arbre_d_une_page_figee_rend_l_arbre_d_avant() {
