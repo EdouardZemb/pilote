@@ -5,7 +5,7 @@
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
 - **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point ; Verr. Maj lue sur un fil neuf ; les essais de bout en bout de la lecture et de la capture nommés dans « Confirmation »
-- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation »
+- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation » ; l'échelle de la normalisation du pointeur, mesurée au bord du bureau virtuel
 
 ## Contexte
 
@@ -305,8 +305,11 @@ calcul qui déborderait en silence, en release, enverrait le clic ailleurs que l
 quart de pixel tient sous l'arrondi par défaut comme au plus proche. La documentation de
 `MOUSEINPUT` ne dit que « de 0 à 65 535, (65535, 65535) au coin bas droit » : à l'échelle de
 65 535 sur `étendue − 1`, ce point tomberait un pixel avant au-delà des trois quarts de
-l'étendue. L'essai `clic_au_bord_du_bureau_virtuel`, à la tâche des essais de bout en bout de la
-tranche, départage, et cet ADR dira l'échelle mesurée.
+l'étendue. L'essai `clic_au_bord_du_bureau_virtuel` (`tests/essais_gestes.rs`) a départagé : sur
+le bureau virtuel du runner de la CI, un seul écran de 1 024 × 768 à 96 DPI, un clic visé sur la
+dernière colonne, aux neuf dixièmes de la hauteur, laisse le pointeur en (1023, 691), le pixel visé
+sur chaque axe, quand l'échelle de 65 535 l'aurait laissé en (1022, 690). Windows lit donc ces
+coordonnées à l'échelle de 65 536, et la formule au quart de pixel reste.
 
 Un refus d'avant l'activation n'a rien restauré, rien demandé, rien envoyé. Aux tranches suivantes :
 `taille` et `fermer` prennent la fenêtre retenue, le verrou, le poste verrouillé et le niveau
