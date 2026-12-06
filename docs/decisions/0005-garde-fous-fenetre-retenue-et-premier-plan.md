@@ -4,7 +4,7 @@
 - **Contexte amont** : [ADR-0002](0002-garde-fous-dans-le-code.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 5, 6 et 9 ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 1, 3, 5, 8, 10, 11 et 13
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
-- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir
+- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point
 
 ## Contexte
 
@@ -88,8 +88,8 @@ des processus relu : rien de né après la retenue, aucun descendant dont le PID
   et c'est la dernière qui se juge. L'envoi qui suit part juste après elle, ou après la seule
   relecture de la garde d'une unité (ci-dessous) : une fenêtre qui prend le premier plan pendant
   l'instantané ne reçoit rien.
-- **La garde d'une unité.** Juste avant chaque envoi (une combinaison, un caractère, et, aux
-  tâches suivantes, un clic, un cran) et chaque appel de l'automatisation qui agit, dans cet ordre :
+- **La garde d'une unité.** Juste avant chaque envoi (une combinaison, un caractère, un clic, un
+  cran) et chaque appel de l'automatisation qui agit, dans cet ordre :
   (a) le premier plan accepté, comme ci-dessus ; (b) les lectures d'entre-deux, chacune seulement
   si elle a lieu d'être : le niveau d'intégrité de chaque processus autre que P qui tient la
   fenêtre au premier plan accepté, un dialogue que W possède (ou, pour le pointeur, la fenêtre sous
@@ -208,12 +208,12 @@ le domaine et testé.
 ### Les gestes et l'ordre des gardes
 
 Les gestes activent la fenêtre d'eux-mêmes, puis vérifient le premier plan avant chaque unité :
-chaque combinaison, chaque caractère, chaque appel de l'automatisation qui agit, et, aux tranches
-suivantes, chaque clic et chaque cran. Une fenêtre qui vole le premier plan arrête le geste (1,
-« le premier plan a changé : <k> unités sur <n> sont parties »). Cette garde a une limite,
-inhérente à Win32 : entre le dernier contrôle du premier plan et le moment où Windows traite l'envoi, une unité peut
-encore partir vers une fenêtre qui vient de voler le premier plan. C'est la fenêtre résiduelle
-d'une unité : aucun contrôle fait avant l'envoi ne la ferme, et la garde arrête l'unité suivante.
+chaque combinaison, chaque caractère, chaque appel de l'automatisation qui agit, chaque clic et
+chaque cran. Une fenêtre qui vole le premier plan arrête le geste (1, « le premier plan a
+changé : <k> unités sur <n> sont parties »). Cette garde a une limite, inhérente à Win32 : entre
+le dernier contrôle du premier plan et le moment où Windows traite l'envoi, une unité peut encore
+partir vers une fenêtre qui vient de voler le premier plan. C'est la fenêtre résiduelle d'une
+unité : aucun contrôle fait avant l'envoi ne la ferme, et la garde arrête l'unité suivante.
 
 Pour `activer`, `touche` et `taper`, dans cet ordre, une position un test :
 
@@ -269,14 +269,46 @@ agit, et non une lecture, sort en 3 en disant que le geste a pu agir : un `Invok
 dialogue modal peut ne rendre la main qu'à sa fermeture, et le délai de transaction le coupe après
 que le geste a agi ; une session qui lirait un simple échec le rejouerait.
 
+Pour `clic` et `molette`, les positions 1 à 11 des gestes du clavier, sans texte ni Verr. Maj à
+juger, puis :
+
+12. la sensibilité de `pilote` au DPI de chaque écran (3, « échec du système : pilote n'est pas
+    sensible au DPI ») : sans elle, la zone cliente et la fenêtre sous le point se liraient en
+    pixels virtualisés, quand `SendInput` vise des pixels physiques, et le clic tomberait ailleurs ;
+13. le réglage des boutons inversés, lu une fois, avant la première unité, jamais entre la garde et
+    l'envoi : le domaine échange les boutons, que `SendInput` nomme par leur place physique ;
+14. pour chaque unité, un clic (le déplacement absolu, le bouton enfoncé, relâché), un double clic
+    (le déplacement, deux fois enfoncé et relâché, d'un seul envoi) ou un cran (le déplacement, la
+    molette de ±120, positive vers le haut), sa garde (« Le premier plan accepté »), dont les
+    lectures d'entre-deux sont, dans cet ordre : la zone cliente, relue (3, « échec du système :
+    zone cliente illisible »), et le bureau virtuel ; le point d'écran calculé ; le point dans la
+    zone, `[0, l) × [0, h)` (1, « point hors de la zone cliente : <x>,<y> pour <l>×<h> »), dans le
+    bureau virtuel (1, « point hors de l'écran : <x>,<y> »), la fenêtre de premier niveau sous lui
+    (`GetAncestor(…, GA_ROOT)` de la fenêtre que rend `WindowFromPoint`) acceptée comme le premier
+    plan, sur l'instantané de la garde (1, « point recouvert par une autre fenêtre ») ; le niveau du
+    processus de la fenêtre sous le point, s'il n'est pas encore jugé. Puis la seule relecture du
+    premier plan, égale ; puis ce même point normalisé, le lot de l'unité bâti sur lui, l'envoi
+    d'un seul tenant, compté comme un geste (« Après un geste »), la cadence. Un envoi que Windows
+    n'insère pas en entier sort en 3, après le relâchement tenté (« Les lots »).
+
+Un clic sur le contenu de WebView2 passe, une fenêtre qui recouvre le point fait refuser. Aucun lot
+ne se calcule d'avance : une fenêtre qui bouge entre deux crans emmène le point du cran suivant, et
+la garde du point recouvert juge toujours le point qui reçoit l'événement. Le pointeur n'est pas
+remis en place. Le point se normalise au quart de pixel, à l'échelle de 65 536 sur l'étendue :
+`n = min(65535, (4 × (p − origine) + 1) × 65536 / (4 × étendue))`, sur chaque axe du bureau
+virtuel, calculée en `i64` : dès 8 192 px d'écart à l'origine, le produit dépasse `i32`, et un
+calcul qui déborderait en silence, en release, enverrait le clic ailleurs que le point jugé. Le
+quart de pixel tient sous l'arrondi par défaut comme au plus proche. La documentation de
+`MOUSEINPUT` ne dit que « de 0 à 65 535, (65535, 65535) au coin bas droit » : à l'échelle de
+65 535 sur `étendue − 1`, ce point tomberait un pixel avant au-delà des trois quarts de
+l'étendue. L'essai `clic_au_bord_du_bureau_virtuel`, à la tâche des essais de bout en bout de la
+tranche, départage, et cet ADR dira l'échelle mesurée.
+
 Un refus d'avant l'activation n'a rien restauré, rien demandé, rien envoyé. Aux tranches suivantes :
-pour `clic` et `molette`, le point tombe dans la zone cliente, et la fenêtre de premier niveau sous
-lui (`GetAncestor(…, GA_ROOT)` de la fenêtre que rend `WindowFromPoint`) est acceptée comme le
-premier plan, avant chaque clic ou cran (1) : un clic sur le contenu de WebView2 passe, une fenêtre
-qui recouvre le point fait refuser ; `taille` et `fermer` prennent la fenêtre retenue, le verrou, le
-poste verrouillé et le niveau d'intégrité, sans activation ni premier plan ; `lancer` refuse un
-exécutable dont le nom est dans la liste de refus (1), puis prend le verrou et le poste verrouillé ;
-`nettoyer` prend le verrou, puis juge ses trois conditions.
+`taille` et `fermer` prennent la fenêtre retenue, le verrou, le poste verrouillé et le niveau
+d'intégrité, sans activation ni premier plan ; `lancer` refuse un exécutable dont le nom est dans la
+liste de refus (1), puis prend le verrou et le poste verrouillé ; `nettoyer` prend le verrou, puis
+juge ses trois conditions.
 
 **L'activation** (cadrage, question 13).
 
@@ -595,6 +627,11 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
   l'ordre des gardes »).
 - Un appel de l'automatisation qui agit compte comme un geste dès avant de partir (« Le journal »,
   « Après un geste »).
+- `clic` et `molette` prennent les positions 1 à 11 des gestes du clavier, puis la sensibilité au
+  DPI (3) et les boutons inversés, lus une fois ; chaque unité relit la zone cliente et le bureau
+  virtuel, juge le point (dans la zone, dans l'écran, sous une fenêtre acceptée comme le premier
+  plan : 1) et le niveau de la fenêtre sous lui, puis normalise ce même point au quart de pixel,
+  en `i64`, à l'échelle de 65 536 (« Les gestes et l'ordre des gardes »).
 
 ## Conséquences
 
@@ -758,6 +795,32 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `delai_pendant_le_geste_dit_qu_il_a_pu_agir` : sans restauration, demande ni envoi, une ligne
   perdue après un appel qui agit sort en 3, que l'appel réussisse ou rende une erreur ; un délai
   dépassé pendant le geste garde son 3 et sa ligne au journal.
+- **Le pointeur** (« Les gestes et l'ordre des gardes ») : `src/domaine/pointeur.rs`,
+  `normalisation_vise_le_quart_du_pixel`, `clic_envoie_un_seul_lot`,
+  `double_clic_un_seul_lot_de_cinq`, `clic_droit_porte_le_bouton_droit`,
+  `boutons_inverses_echangent_les_boutons`, `molette_un_lot_par_cran`, `lot_par_action`,
+  `point_hors_de_la_zone_cliente_sort_en_1`, `clic_refuse_un_point_hors_de_l_ecran`,
+  `clic_refuse_un_point_recouvert_dans_le_domaine`, `clic_sur_un_dialogue_de_w_passe`,
+  `zone_cliente_illisible_sort_en_3`, `pointeur_sans_dpi_par_ecran_sort_en_3`,
+  `molette_s_arrete_quand_le_premier_plan_change`, `chaque_unite_relit_le_point` et
+  `clic_prend_les_gardes` : le point se normalise au quart de pixel, en `i64`, jusqu'au bord du
+  bureau virtuel ; un clic, un double clic et un cran partent chacun d'un seul lot, le déplacement
+  en tête ; les boutons inversés s'échangent ; un point hors de la zone, hors de l'écran ou
+  recouvert refuse en 1 sans rien envoyer, un dialogue de W sous le point passe ; la zone cliente
+  illisible et l'absence de sensibilité au DPI sortent en 3 ; un premier plan perdu arrête la
+  molette en comptant les crans partis ; chaque cran relit la zone et vise le point qu'elle donne ;
+  les boutons inversés se lisent une fois, avant la première garde ; les touches de modification,
+  avant et après l'activation, et le niveau de P arrêtent avant tout envoi.
+- **La garde de chaque clic et de chaque cran** (« Le premier plan accepté ») :
+  `src/domaine/pointeur.rs`, `premier_plan_juste_avant_chaque_envoi_du_pointeur` et
+  `niveau_d_un_dialogue_sous_le_point` : chaque envoi d'un clic, d'un double clic et d'un cran suit
+  le premier plan accepté, les lectures du point, puis une seule relecture ; le niveau d'une
+  fenêtre sous le point, d'un autre processus que P, se juge avant son premier envoi, plus élevé
+  ou illisible : 1.
+- **Le clic compte comme un geste** (« Le journal », « Après un geste ») :
+  `src/domaine/pointeur.rs`, `clic_compte_comme_un_geste` et
+  `clic_insere_en_partie_relache_le_bouton` : une ligne perdue après un clic sort en 3 ; un envoi
+  inséré en partie relâche le bouton enfoncé, puis sort en 3.
 
 ## Révision
 

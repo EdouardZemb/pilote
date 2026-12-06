@@ -16,7 +16,8 @@
 //! du premier plan ; l'envoi et la cadence (« La cadence »). Un refus d'avant l'activation n'a rien
 //! restauré, rien demandé, rien envoyé. Les gestes de l'automatisation (`automatisation`)
 //! reprennent les positions 3 à 10 (`preparer_le_geste`), puis la garde d'une unité avant chaque
-//! appel qui agit.
+//! appel qui agit ; ceux du pointeur (`pointeur`), les positions 3 à 11, puis la garde de chaque
+//! clic ou cran.
 
 use crate::domaine::automatisation::Automatisation;
 use crate::domaine::automatisation::Demande;
@@ -62,6 +63,9 @@ use crate::domaine::lectures::admis;
 use crate::domaine::lectures::lire;
 use crate::domaine::lectures::lire_l_arbre;
 use crate::domaine::lectures::ouvrir;
+use crate::domaine::pointeur::Action;
+use crate::domaine::pointeur::Pointage;
+use crate::domaine::pointeur::pointer;
 use crate::domaine::processus::Processus;
 use crate::domaine::processus::sans_exe;
 use crate::domaine::refus::fenetre_refusee;
@@ -161,6 +165,8 @@ enum Travail {
     Capture { cible: Cible, sortie: PathBuf },
     /// `focaliser`, `invoquer`, `choisir` ou `defiler` : un geste de l'automatisation.
     Automatisation(Automatisation),
+    /// `clic` ou `molette` : un geste du pointeur.
+    Pointage(Pointage),
     /// Une sous-commande que clap accepte et que la tranche ne livre pas, par son nom : une
     /// commande valide, qui exige le journal avant de sortir en 64 (ADR-0006, « L'analyse »).
     PasEncoreLivree(&'static str),
@@ -232,8 +238,9 @@ impl Suivi {
     }
 
     /// Envoie `lot` d'un seul tenant (`SendInput`), et rend le nombre d'événements que Windows en a
-    /// insérés : tous, aucun quand UIPI le bloque, sans erreur, ou un début du lot.
-    fn envoyer(&mut self, b: &mut dyn Bureau, lot: &[Evenement]) -> u32 {
+    /// insérés : tous, aucun quand UIPI le bloque, sans erreur, ou un début du lot. C'est le seul
+    /// envoi qui compte comme un geste : le pointeur envoie par lui.
+    pub(crate) fn envoyer(&mut self, b: &mut dyn Bureau, lot: &[Evenement]) -> u32 {
         self.agi = true;
         b.envoyer(lot)
     }
@@ -266,7 +273,11 @@ impl Suivi {
 /// (ADR-0005, « Les lots »). Le relâchement est tenté, sans garantie : ce qui a refusé la fin du
 /// lot, comme un bureau sécurisé, peut le refuser aussi. Quand le début inséré n'a rien laissé
 /// enfoncé, rien ne part, et le message s'arrête à l'envoi.
-fn insertion_complete(b: &mut dyn Bureau, lot: &[Evenement], inseres: u32) -> Result<(), Arret> {
+pub(crate) fn insertion_complete(
+    b: &mut dyn Bureau,
+    lot: &[Evenement],
+    inseres: u32,
+) -> Result<(), Arret> {
     let k = usize::try_from(inseres).unwrap_or(usize::MAX);
     if k == lot.len() {
         return Ok(());
@@ -382,8 +393,8 @@ pub fn executer(args: &[OsString], b: &mut dyn Bureau) -> Issue {
 
 /// Le corps d'`executer`, hors du journal final : l'analyse, puis le journal, qu'exige toute
 /// commande valide, puis son travail : `fenetres`, un geste, une lecture (`lectures::lire`), une
-/// capture (`capture::capturer`), un geste de l'automatisation (`automatisation::automatiser`), ou
-/// le 64 d'une sous-commande pas encore livrée.
+/// capture (`capture::capturer`), un geste de l'automatisation (`automatisation::automatiser`), un
+/// geste du pointeur (`pointeur::pointer`), ou le 64 d'une sous-commande pas encore livrée.
 fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
     // 1. L'analyse (ADR-0006, « L'analyse ») : clap, les touches de `touche`, le texte de
     // `taper`. Rien n'y lit une fenêtre, et son refus garde son code, que le journal s'ouvre ou
@@ -404,6 +415,7 @@ fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
         Travail::Lecture(l) => lire(&l, s, b),
         Travail::Capture { cible, sortie } => capturer(&cible, &sortie, s, b),
         Travail::Automatisation(a) => automatiser(&a, s, b),
+        Travail::Pointage(p) => pointer(&p, s, b),
         // Une sous-commande pas encore livrée : 64, le journal ouvert, qui reçoit sa ligne.
         Travail::PasEncoreLivree(nom) => Err(Arret::Usage(format!("pas encore livrée : {nom}"))),
     };
@@ -537,6 +549,24 @@ fn analyser_le_travail(
             selecteur,
             a,
         } => automatisation(cible, selecteur, Demande::Defiler(a)),
+        Commande::Clic {
+            cible,
+            x,
+            y,
+            double,
+            droit,
+        } => Ok(Travail::Pointage(Pointage {
+            cible,
+            x,
+            y,
+            action: Action::Clic { double, droit },
+        })),
+        Commande::Molette { cible, x, y, crans } => Ok(Travail::Pointage(Pointage {
+            cible,
+            x,
+            y,
+            action: Action::Molette(crans),
+        })),
         autre => Ok(Travail::PasEncoreLivree(autre.nom())),
     }
 }
@@ -930,8 +960,9 @@ pub(crate) fn juger_le_niveau_de(
     }
 }
 
-/// Refus si une touche de modification est enfoncée : elle s'ajouterait à chaque touche frappée.
-fn exiger_les_modificateurs_relaches(b: &mut dyn Bureau) -> Result<(), Arret> {
+/// Refus si une touche de modification est enfoncée : elle s'ajouterait à chaque touche frappée, ou
+/// ferait d'un clic un clic modifié.
+pub(crate) fn exiger_les_modificateurs_relaches(b: &mut dyn Bureau) -> Result<(), Arret> {
     if b.touches_enfoncees().is_empty() {
         Ok(())
     } else {

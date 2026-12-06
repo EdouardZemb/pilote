@@ -4,7 +4,7 @@
 - **Contexte amont** : [ADR-0004](0004-interface-sortie-codes-et-selecteur.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 7, 8, 11 et 12, et ce que la décision 5 dit des candidates ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 4, 6 et 7, et, pour la frappe par la disposition du clavier, 2 et 9
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1 ; les sorties des lectures, la ligne d'un élément et ses clés dans leur ordre ; l'échéance unique de l'attente et le document de la page ; les codes et les messages des lectures ; « pas encore livrée » réservé aux sous-commandes de la tranche 3 ; la ligne `[Capture]` et ses clés, les codes et les messages de la capture ; les quatre messages de la règle du champ de KeePassXC à la place de son refus entier, et son focus illisible au 1
-- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'algorithme de `choisir`, `defiler` vertical et le délai dépassé pendant le geste ; les codes et les messages des gestes de l'automatisation
+- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'algorithme de `choisir`, `defiler` vertical et le délai dépassé pendant le geste ; les codes et les messages des gestes de l'automatisation ; les codes et les messages de `clic` et de `molette` : le point hors de la zone cliente, hors de l'écran ou recouvert au 1, la zone cliente illisible et `pilote` non sensible au DPI au 3
 
 ## Contexte
 
@@ -110,9 +110,9 @@ l'image rognée, sans la clé si elle ne se lit pas
 | Code | Sens |
 |---|---|
 | 0 | fait |
-| 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; le premier plan changé avant un appel de l'automatisation qui agit ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; point de clic ou de molette hors de la fenêtre retenue ; les refus de KeePassXC pour `taper` et `touche`, son focus illisible compris ; `valeur` sur un champ de mot de passe ; fenêtre réduite ou de KeePassXC pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée ou illisible |
+| 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; le premier plan changé avant un appel de l'automatisation qui agit ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; pour `clic` et `molette`, le point hors de la zone cliente, hors de l'écran ou recouvert par une autre fenêtre ; les refus de KeePassXC pour `taper` et `touche`, son focus illisible compris ; `valeur` sur un champ de mot de passe ; fenêtre réduite ou de KeePassXC pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée ou illisible |
 | 2 | introuvable : fenêtre ou élément, ou plusieurs candidats sans `--titre`, `--pid` ou `--rang`, ou aucun au rang ; la fenêtre retenue disparue après l'activation ; l'élément focalisé qui ne répond pas au sélecteur de `focus` ; aucun élément pour `arbre --dans` ; la valeur qui diffère de `--egale`, avec ou sans `--attendre` ; l'élément disparu ; avec `--attendre`, rien de trouvé dans le délai |
-| 3 | le geste a échoué : l'élément n'offre pas le geste demandé (le motif Invoke pour `invoquer`, Scroll pour `defiler`, Value pour `valeur`, ni Toggle ni SelectionItem pour `choisir`), l'élément inactif ou qui refuse le geste, l'état de `choisir` qui ne change pas en 2 s, l'élément qui n'est pas coché après deux bascules, l'élément qui ne défile pas verticalement, un délai de l'automatisation dépassé pendant le geste, qui a pu agir, la fenêtre qui ne répond pas, une capture vide ou toute noire, `pilote` qui n'est pas sensible au DPI pour une capture, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
+| 3 | le geste a échoué : l'élément n'offre pas le geste demandé (le motif Invoke pour `invoquer`, Scroll pour `defiler`, Value pour `valeur`, ni Toggle ni SelectionItem pour `choisir`), l'élément inactif ou qui refuse le geste, l'état de `choisir` qui ne change pas en 2 s, l'élément qui n'est pas coché après deux bascules, l'élément qui ne défile pas verticalement, un délai de l'automatisation dépassé pendant le geste, qui a pu agir, la fenêtre qui ne répond pas, une capture vide ou toute noire, `pilote` qui n'est pas sensible au DPI pour une capture, un clic ou une molette, la zone cliente illisible pour un clic ou une molette, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation ou du pointeur qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
 | 64 | usage : une option inconnue, manquante ou mal formée, une valeur hors de ses bornes, une touche inconnue, un texte illisible, vide, trop long ou qui porte un caractère de contrôle, un fichier ou une entrée standard illisibles, un type inconnu, un sélecteur vide, `--rang` pour `focus`, un fichier non écrit pour `capture`, une sous-commande pas encore livrée |
 
 Une erreur d'usage que l'analyse des arguments rendrait en 2 sort en 64. Chaque refus dit sa raison,
@@ -134,6 +134,10 @@ Les messages que les tests vérifient, mot pour mot :
 | 1 | `touche de modification enfoncée` |
 | 1 | `Windows a refusé le premier plan` |
 | 1 | `le premier plan a changé : <k> unités sur <n> sont parties` |
+| 1 | `point hors de la zone cliente : <x>,<y> pour <l>×<h>` |
+| 1 | `point hors de l'écran : <x>,<y>` |
+| 1 | `point recouvert par une autre fenêtre` |
+| 3 | `échec du système : zone cliente illisible` |
 | 1 | `touche interdite : <touche>` |
 | 64 | `touche inconnue : <touche>` |
 | 1 | `caractère absent du clavier : « <c> »` |
@@ -359,7 +363,8 @@ sauf 0 ; `--pendant` de 1 à 300 s ; `--equivalent` de 100 à 400 ; `--a` de 0 �
 `--x` et `--y` admettent un nombre négatif à l'analyse, et les options de texte (`--texte`,
 `--nom`, `--contient`, `--titre`, `--id`, `--classe`, `--dans`, `--egale`) une valeur qui commence
 par un tiret. `--x` et `--y` sont des pixels physiques depuis le coin haut gauche de la zone
-cliente ; un `--crans` positif tourne la molette vers le haut.
+cliente ; un `--crans` positif tourne la molette vers le haut. Un point hors de la zone cliente
+passe l'analyse, et le geste le refuse (1, « Les codes de sortie »).
 
 Les 40 006 octets sont ceux du plus long texte admis : la BOM de l'UTF-16LE (2 octets), 10 000
 caractères hors du plan de base (4 octets chacun) et le CRLF final que le décodage retire
@@ -502,6 +507,11 @@ exécution.
   le motif Invoke ou Scroll absent, ni Toggle ni SelectionItem, l'état inchangé en 2 s, l'élément
   pas coché après deux bascules, qui ne défile pas verticalement, et le délai dépassé pendant le
   geste (« Les codes de sortie », « Les messages »).
+- Les codes et les messages de `clic` et de `molette` : au 1, le point hors de la zone cliente,
+  hors de l'écran ou recouvert par une autre fenêtre, à la place du point hors de la fenêtre
+  retenue ; au 3, la zone cliente illisible, `pilote` non sensible au DPI et un envoi du pointeur
+  inséré en partie ; le premier plan changé compte les clics ou les crans partis (« Les codes de
+  sortie », « Les messages »).
 
 ## Conséquences
 
@@ -629,6 +639,13 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `keepassxc_refuse_taper_dans_un_champ_de_mot_de_passe`,
   `keepassxc_touche_dans_un_champ_de_mot_de_passe` et `keepassxc_focus_illisible_refuse` : les
   quatre messages, mot pour mot, au code 1, avec le compte des unités parties.
+- **Les codes et les messages du pointeur** (« Les bornes », « Les codes de sortie », « Les
+  messages ») : `src/domaine/pointeur.rs`, `point_hors_de_la_zone_cliente_sort_en_1`,
+  `clic_refuse_un_point_hors_de_l_ecran`, `clic_refuse_un_point_recouvert_dans_le_domaine`,
+  `zone_cliente_illisible_sort_en_3`, `pointeur_sans_dpi_par_ecran_sort_en_3`,
+  `molette_s_arrete_quand_le_premier_plan_change` et `clic_insere_en_partie_relache_le_bouton` :
+  chaque message, mot pour mot, à son code, un point négatif refusé par le geste, le refus du
+  premier plan avec le compte des crans partis.
 
 ## Révision
 

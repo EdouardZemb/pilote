@@ -20,6 +20,7 @@ pub mod fenetre;
 pub mod gestes;
 pub mod journal;
 pub mod lectures;
+pub mod pointeur;
 pub mod processus;
 pub mod refus;
 pub mod selecteur;
