@@ -4,7 +4,7 @@
 - **Contexte amont** : [ADR-0004](0004-interface-sortie-codes-et-selecteur.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 7, 8, 11 et 12, et ce que la décision 5 dit des candidates ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 4, 6 et 7, et, pour la frappe par la disposition du clavier, 2 et 9
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1 ; les sorties des lectures, la ligne d'un élément et ses clés dans leur ordre ; l'échéance unique de l'attente et le document de la page ; les codes et les messages des lectures ; « pas encore livrée » réservé aux sous-commandes de la tranche 3 ; la ligne `[Capture]` et ses clés, les codes et les messages de la capture ; les quatre messages de la règle du champ de KeePassXC à la place de son refus entier, et son focus illisible au 1
-- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'algorithme de `choisir`, `defiler` vertical et le délai dépassé pendant le geste ; les codes et les messages des gestes de l'automatisation ; les codes et les messages de `clic` et de `molette` : le point hors de la zone cliente, hors de l'écran ou recouvert au 1, la zone cliente illisible et `pilote` non sensible au DPI au 3
+- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'algorithme de `choisir`, `defiler` vertical et le délai dépassé pendant le geste ; les codes et les messages des gestes de l'automatisation ; les codes et les messages de `clic` et de `molette` : le point hors de la zone cliente, hors de l'écran ou recouvert au 1, la zone cliente illisible et `pilote` non sensible au DPI au 3 ; les essais de bout en bout de la lecture et de la capture nommés dans « Confirmation »
 
 ## Contexte
 
@@ -554,7 +554,12 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   comptent, et le volet de W, témoin, compte ; la racine ne compte pas, même typée `Pane` ; une
   racine de sous-arbre est la plus extérieure, jamais un élément écarté, et deux groupes frères de
   même nom en sont deux, en ordre de document ; le champ `dans=` et `--dans` comptent les mêmes
-  ancêtres, si bien qu'un candidat dont la ligne dit `dans=X` répond à `--dans X`.
+  ancêtres, si bien qu'un candidat dont la ligne dit `dans=X` répond à `--dans X`. De bout en
+  bout, sur une page de WebView2 : `tests/essais_lecture.rs`, `trois_toutes_departages_par_dans` et
+  `groupes_emboites_de_meme_nom` : trois boutons radio de même nom portent chacun le `dans` de leur
+  groupe et leur rang, `--dans` n'en garde qu'un, et un geste sans départage sort en 2 ; deux
+  groupes emboîtés de même nom comptent tous deux pour `--dans`, et `arbre --dans` montre le plus
+  extérieur, le second indenté sous lui.
 - **Un seul élément, sinon 2** (« Le sélecteur ») : `src/domaine/selecteur.rs`,
   `choisir_un_refuse_l_ambiguite_et_le_rang_au_dela` et
   `rang_sans_candidat_dit_qu_aucun_element_ne_repond` : l'unique candidat sans `--rang`, le r-ième
@@ -589,7 +594,12 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `lecture_ecrit_sa_ligne_au_journal` : `arbre` commence par W et indente de deux espaces, sans
   `dans` ni `rang` ; coupé, il sort en 0 et le dit, sans rien lire des lignes coupées ; `--dans`
   montre les sous-arbres les plus extérieurs ; `focus`, `trouver`, `valeur` et `defilables` portent
-  `dans`, `trouver` son rang ; chaque lecture a sa ligne au journal.
+  `dans`, `trouver` son rang ; chaque lecture a sa ligne au journal. De bout en bout :
+  `tests/essais_lecture.rs`, `lecture_sonde_un_document_vide`,
+  `lecture_rend_raccourci_annonce_et_etat`, `focus_rend_l_element_focalise` et
+  `valeur_lit_le_champ` : `arbre` commence par la fenêtre et rend la page ; `raccourci`, `etat` et
+  `annonce` passent d'une propriété lue par la couche Windows à leur clé ; `focus` et `valeur`
+  rendent la valeur du champ, `valeur=""` s'il est vide.
 - **L'attente** (« L'attente ») : `src/domaine/lectures.rs`, `lecture_sonde_un_document_vide`,
   `document_vide_rend_ce_qu_il_a_apres_2_s`, `trouver_sur_un_document_vide_tient_sa_borne`,
   `trouver_attend_un_element_qui_arrive`, `focus_avec_selecteur_et_attente`,
@@ -598,14 +608,23 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   toutes les 100 ms, 2 s au plus sans `--attendre` plus long, puis rend ce qu'il a lu ; l'échéance
   unique borne sonde et reprises, la dernière attente s'arrêtant à elle ; seuls les jugements qui
   peuvent changer se rejouent, l'ambiguïté, le mot de passe, le motif absent et l'élément disparu
-  arrêtent tout de suite.
+  arrêtent tout de suite. De bout en bout : `tests/essais_lecture.rs`,
+  `lecture_sonde_un_document_vide`, `trouver_attend_un_element_qui_arrive` et
+  `valeur_lit_le_champ` : sitôt la page prête, l'arbre que Chromium ne bâtit qu'à la première
+  requête se sonde jusqu'à porter la page ; `trouver --attendre` rend un bouton qui arrive une
+  seconde après ; `valeur --egale --attendre` attend la valeur tapée, et une autre valeur sort
+  en 2.
 - **Les codes et les messages des lectures** (« Les codes de sortie », « Les messages ») :
   `src/domaine/lectures.rs`, `focus_hors_de_la_fenetre_visee_sort_en_1`,
   `valeur_refuse_un_mot_de_passe_meme_avec_egale`, `focus_avec_selecteur_et_attente`,
   `valeur_egale`, `valeur_illisible_fait_echouer_la_lecture`, `hote_qui_ne_repond_pas_sort_en_3`,
   `delai_et_erreur_de_l_automatisation`, `valeur_sans_motif_sort_en_3`, `arbre_mal_forme_sort_en_3`,
   `selecteur_vide_sort_en_64` et `focus_refuse_le_rang` ; `src/domaine/element.rs`,
-  `arret_uia_classe_les_codes` : chaque message des lectures, mot pour mot, à son code.
+  `arret_uia_classe_les_codes` : chaque message des lectures, mot pour mot, à son code. De bout en
+  bout : `tests/essais_lecture.rs`, `focus_hors_de_la_fenetre_visee_sort_en_1`,
+  `mot_de_passe_ne_sort_jamais`, `valeur_lit_le_champ`, `trouver_attend_un_element_qui_arrive` et
+  `arbre_d_un_hote_fige_sort_en_3` : le focus hors de la fenêtre visée et la valeur non rendue au
+  1, la valeur qui diffère et aucun élément au 2, la fenêtre qui ne répond pas au 3.
 - **« Pas encore livrée »** (« L'analyse ») : `src/domaine/gestes.rs`,
   `sous_commande_pas_encore_livree_sort_en_64` et `pas_encore_livree_exige_le_journal`, sur
   `fermer` : 64, le journal exigé avant, et sa ligne.
@@ -615,7 +634,11 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `capture_sans_dpi_par_ecran_sort_en_3`, `capture_vide_sort_en_3`, `capture_vide_n_ecrit_rien`,
   `capture_noire_sort_en_3` et `capture_dans_un_dossier_absent_sort_en_64` : la ligne `[Capture]`,
   son chemin échappé, ses clés dans leur ordre, sans `zone-cliente` quand elle ne se lit pas, et
-  chaque message de la capture, mot pour mot, à son code.
+  chaque message de la capture, mot pour mot, à son code. De bout en bout :
+  `tests/essais_lecture.rs`, `capture_relue`, `capture_rogne_l_ombre`,
+  `capture_refuse_une_fenetre_reduite` et `capture_d_un_hote_fige_sort_en_3` : `largeur` et
+  `hauteur` sont celles du PNG relu, `zone-cliente` celle de la fenêtre depuis le coin de l'image,
+  et les deux messages, mot pour mot, à leur code.
 - **Les gestes de l'automatisation** (« Les gestes de l'automatisation ») :
   `src/domaine/automatisation.rs`, `focaliser`, `defiler`,
   `choisir_attend_l_etat_avant_de_rebasculer`, `choisir_rebascule_un_etat_indetermine`,

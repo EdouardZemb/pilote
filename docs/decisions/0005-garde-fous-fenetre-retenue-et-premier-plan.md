@@ -4,7 +4,7 @@
 - **Contexte amont** : [ADR-0002](0002-garde-fous-dans-le-code.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 5, 6 et 9 ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 1, 3, 5, 8, 10, 11 et 13
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
-- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point ; Verr. Maj lue sur un fil neuf
+- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point ; Verr. Maj lue sur un fil neuf ; les essais de bout en bout de la lecture et de la capture nommés dans « Confirmation »
 
 ## Contexte
 
@@ -696,14 +696,22 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `lectures_n_activent_rien` : la réponse de W, demandée en 2 000 ms, puis l'ouverture, avec ses
   deux délais, précèdent la lecture de l'arbre ; une fenêtre qui ne répond pas sort en 3 sans rien
   ouvrir ni lire ; aucune lecture ne prend le verrou, ne lit le poste, le niveau ou les touches,
-  ni ne restaure, demande, envoie ou agit.
+  ni ne restaure, demande, envoie ou agit. De bout en bout, contre WebView2 :
+  `tests/essais_lecture.rs`, `arbre_d_un_hote_fige_sort_en_3`,
+  `arbre_d_une_page_figee_rend_l_arbre_d_avant` et
+  `arbre_et_capture_d_arriere_plan_laissent_le_premier_plan` : l'hôte figé, `arbre` sort en 3 en
+  moins de 6 s, sans attendre la fin du gel ; la page seule figée, il rend l'arbre que le
+  navigateur garde ; lire et capturer une fenêtre d'arrière-plan laissent le premier plan à celle
+  qui le tient.
 - **`focus` dans la fenêtre retenue** (« Ce qu'on lit reste dans la fenêtre retenue ») :
   `src/domaine/lectures.rs`, `focus_hors_de_la_fenetre_visee_sort_en_1`,
   `focus_lit_l_arbre_du_dialogue_accepte` et `rejoue_et_arrete_selon_l_attente` : un premier plan
   non accepté sort en 1 sans rien lire de l'automatisation ; un focus d'un processus hors de
   l'arbre retenu, hors de l'arbre lu, sur un élément écarté, ou absent, sort en 1, « focus hors de
   la fenêtre visée », sans nom ni valeur ; l'arbre lu est celui du dialogue au premier plan
-  accepté.
+  accepté. De bout en bout : `tests/essais_lecture.rs`, `focus_rend_l_element_focalise` et
+  `focus_hors_de_la_fenetre_visee_sort_en_1` : le champ focalisé de la fenêtre au premier plan se
+  rend, et le focus resté dans une autre fenêtre, qui tient le premier plan, sort en 1 sans ligne.
 - **Les fenêtres que W possède, écartées selon leur processus** (« Ce qu'on lit reste dans la
   fenêtre retenue ») : `src/domaine/element.rs`, `borner_ecarte_une_fenetre_d_un_processus_non_admis` ;
   `src/domaine/lectures.rs`, `admis_suit_la_regle_d_accepte`,
@@ -711,7 +719,11 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   même KeePassXC, et le processus d'une fenêtre enfant de W sont admis ; un autre processus l'est
   s'il est de l'arbre de P, à la retenue comme sur l'instantané, ni refusé ni KeePassXC ; la
   fenêtre écartée et son sous-arbre ne donnent ni ligne, ni candidat, ni marquage, ni valeur lus,
-  et le témoin, la fenêtre fille d'un processus que W porte, reste.
+  et le témoin, la fenêtre fille d'un processus que W porte, reste. De bout en bout :
+  `tests/essais_lecture.rs`, `arbre_ecarte_une_fenetre_possedee_d_un_autre_processus` : une copie
+  de l'application d'essai nommée `CredentialUIBroker`, lancée hors de l'arbre de P et possédée
+  par W, que l'automatisation montre sous W (le témoin de l'essai), laisse `arbre` tel qu'avant
+  elle, et son bouton « Départ » n'est pas un candidat.
 - **Aucune valeur d'un mot de passe, le marquage relu juste avant chaque valeur** (« Les valeurs
   secrètes ne sortent jamais ») : `src/domaine/lectures.rs`,
   `arbre_ne_lit_jamais_la_valeur_d_un_mot_de_passe`,
@@ -723,7 +735,9 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   focus lu ne se lit jamais, et `valeur` le refuse en 1, `--egale` compris ; chaque valeur lue suit
   immédiatement le marquage relu de son élément ; un marquage ou une valeur qui ne se lisent pas
   font échouer la lecture, le marquage sans aucune valeur lue, et un focus qui ne se lit pas fait
-  échouer `focus`.
+  échouer `focus`. De bout en bout : `tests/essais_lecture.rs`, `mot_de_passe_ne_sort_jamais` : un
+  champ `type="password"` de WebView2 qui porte trois caractères ne les rend ni par `arbre`, ni
+  par `valeur`, `--egale` compris, ni par `trouver`, ni par `focus`, qui disent `motdepasse=oui`.
 - **La capture de la seule fenêtre retenue** (« Les captures ») : `src/domaine/capture.rs`,
   `capture_ecrit_le_png_et_dit_sa_ligne`, `keepassxc_par_explorer_refuse_la_capture`,
   `capture_refuse_une_fenetre_reduite`, `capture_sans_dpi_par_ecran_sort_en_3`,
@@ -738,8 +752,13 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   n'agit pas ; une image plus grande que la fenêtre ne rend que la fenêtre ; l'image se rogne
   au cadre de DWM, coupé à la fenêtre et à l'image, ou reste entière ; vide ou toute noire, rien ne
   s'écrit ; le PNG écrit est RGB, 8 bits, fini ; une écriture ratée sort en 64. Le domaine ne sait
-  rien du fichier : l'écrasement d'un fichier existant est celui de la couche Windows, qu'un essai
-  de bout en bout de la tranche éprouve.
+  rien du fichier : l'écrasement d'un fichier existant est celui de la couche Windows. De bout en
+  bout, à 96 DPI seulement : `tests/essais_lecture.rs`, `capture_relue`, `capture_rogne_l_ombre`,
+  `capture_refuse_une_fenetre_reduite` et `capture_d_un_hote_fige_sort_en_3` : sous une autre
+  fenêtre posée par-dessus elle et toujours au-dessus, l'image porte la couleur de la fenêtre
+  retenue, jamais celle de l'écran ; une seconde capture au même chemin remplace le fichier ;
+  l'image a la taille du cadre de DWM, et la zone cliente se dit depuis son coin ; la fenêtre
+  réduite et l'hôte figé n'écrivent rien.
 - **La garde d'une unité** (« Le premier plan accepté ») : `src/domaine/gestes.rs`,
   `premier_plan_verifie_avant_chaque_unite`, `premier_plan_juste_avant_chaque_envoi_du_clavier`,
   `garde_lit_entre_deux_puis_relit_le_premier_plan`,

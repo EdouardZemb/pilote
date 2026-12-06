@@ -1,6 +1,8 @@
 //! Le module commun des essais de bout en bout : leurs dossiers et leurs profils jetables,
 //! l'application d'essai et ses copies, le teneur du verrou des gestes, `pilote` et les deux
-//! shells, et les lectures du bureau dont les essais jugent. Ces essais pilotent le bureau, et seule
+//! shells, et les lectures du bureau dont les essais jugent : le focus, les fenêtres, leurs
+//! rectangles, le pointeur, une capture relue, et les enfants d'une fenêtre dans l'automatisation.
+//! Ces essais pilotent le bureau, et seule
 //! la CI les lance (`CLAUDE.md`) : chaque fonction publique, sauf `exiger_la_ci` elle-même, et
 //! chaque constructeur commencent par `exiger_la_ci`. Chaque processus lancé reçoit
 //! un profil jetable à lui. C'est le seul fichier d'essai qui lance un processus, ce que
@@ -19,6 +21,7 @@ use pilote::domaine::refus::CLASSE_CADRE;
 use std::ffi::OsString;
 use std::fs;
 use std::fs::File;
+use std::io::BufReader;
 use std::io::Write;
 use std::iter::Peekable;
 use std::path::Path;
@@ -38,11 +41,20 @@ use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::LPARAM;
+use windows::Win32::Foundation::POINT;
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::WPARAM;
+use windows::Win32::Graphics::Dwm::DWMWA_EXTENDED_FRAME_BOUNDS;
+use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::System::Com::CLSCTX_INPROC_SERVER;
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
+use windows::Win32::System::Com::COINIT_MULTITHREADED;
+use windows::Win32::System::Com::CoCreateInstance;
 use windows::Win32::System::Com::CoInitializeEx;
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Com::CoUninitialize;
 use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Diagnostics::ToolHelp::CreateToolhelp32Snapshot;
@@ -57,6 +69,10 @@ use windows::Win32::System::Threading::PROCESS_NAME_WIN32;
 use windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
 use windows::Win32::System::Threading::QueryFullProcessImageNameW;
 use windows::Win32::System::Threading::SYNCHRONIZATION_SYNCHRONIZE;
+use windows::Win32::UI::Accessibility::CUIAutomation8;
+use windows::Win32::UI::Accessibility::IUIAutomation;
+use windows::Win32::UI::Accessibility::IUIAutomationElement;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
 use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
@@ -72,19 +88,32 @@ use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::PropertiesSystem::SHGetPropertyStoreForWindow;
 use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
 use windows::Win32::UI::WindowsAndMessaging::GUITHREADINFO;
+use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
+use windows::Win32::UI::WindowsAndMessaging::GetAncestor;
 use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetGUIThreadInfo;
+use windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
+use windows::Win32::UI::WindowsAndMessaging::GetWindow;
+use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowTextLengthW;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 use windows::Win32::UI::WindowsAndMessaging::IsIconic;
 use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::Win32::UI::WindowsAndMessaging::SM_CXVIRTUALSCREEN;
+use windows::Win32::UI::WindowsAndMessaging::SM_CYVIRTUALSCREEN;
+use windows::Win32::UI::WindowsAndMessaging::SM_XVIRTUALSCREEN;
+use windows::Win32::UI::WindowsAndMessaging::SM_YVIRTUALSCREEN;
 use windows::Win32::UI::WindowsAndMessaging::SW_MINIMIZE;
 use windows::Win32::UI::WindowsAndMessaging::ShowWindow;
 use windows::Win32::UI::WindowsAndMessaging::WM_CLOSE;
+use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
 use windows::core::BOOL;
 use windows::core::PWSTR;
 use windows::core::w;
@@ -142,8 +171,9 @@ pub fn exiger_la_ci() {
 /// Un dossier neuf, `%RUNNER_TEMP%\pilote-essais\<nom>-<pid>-<n>`, `<pid>` celui des essais et
 /// `<n>` le rang de l'appel : vidé s'il existait, puis créé. Quand un essai échoue ou que le job est
 /// annulé, l'étape de dépôt de la CI emporte les fichiers de diagnostic de chaque dossier :
-/// `evenements.txt`, `verrou.txt`, `erreur.txt`, `activer.txt` et le journal de `pilote`. Un
-/// fichier de diagnostic neuf ne part que si cette étape le nomme.
+/// `evenements.txt`, `verrou.txt`, `erreur.txt`, `activer.txt`, les captures (`*.png`, à la racine
+/// du dossier) et le journal de `pilote`. Un fichier de diagnostic neuf ne part que si cette étape
+/// le nomme.
 pub fn dossier_jetable(nom: &str) -> PathBuf {
     exiger_la_ci();
     let racine = std::env::var_os("RUNNER_TEMP").expect("RUNNER_TEMP manque");
@@ -352,10 +382,12 @@ pub fn lancer_appli(nom: &str, options: &[&str]) -> Appli {
 }
 
 /// Un événement, lu d'une ligne du fichier d'événements : le titre de sa fenêtre, puis les champs
-/// de son JSON, chacun vide s'il manque. La page dit ses `touche`, `saisie`, `focus` et `pret` ; la
-/// boucle de l'application dit `touche-fenetre`, une touche que la fenêtre a reçue elle-même, hors
-/// de sa page, avec sa touche logique dans `key` et son état dans `etat` (`enfoncee` ou
-/// `relachee`).
+/// de son JSON, chacun vide s'il manque. La page dit ses `touche`, `saisie`, `focus`, `clic`,
+/// `double`, `droit`, `change` (son `etat` vaut `true` ou `false`, et tout élément qui change en
+/// écrit un : qui le lit regarde son `id`), `defile` (son `valeur` est un pourcentage arrondi),
+/// `fige` et `pret` ; la boucle de l'application dit `gel`, juste avant que l'hôte dorme, et
+/// `touche-fenetre`, une touche que la fenêtre a reçue elle-même, hors de sa page, avec sa touche
+/// logique dans `key` et son état dans `etat` (`enfoncee` ou `relachee`).
 #[derive(Clone, Debug)]
 pub struct Evenement {
     pub titre: String,
@@ -757,6 +789,258 @@ impl Focus {
         self.processus
             .as_deref()
             .is_some_and(|n| n.eq_ignore_ascii_case(WEBVIEW2))
+    }
+}
+
+/// Les pixels du PNG `chemin`, tel que `pilote capture` l'écrit : sa largeur, sa hauteur, puis ses
+/// pixels RGB de 8 bits, ligne après ligne, trois octets par pixel. Panique si le fichier ne
+/// s'ouvre pas, ne se décode pas, ou n'est pas en RGB de 8 bits. `png::Decoder` exige un lecteur
+/// `BufRead + Seek`, qu'un `File` nu n'est pas.
+pub fn image_png(chemin: &Path) -> (u32, u32, Vec<u8>) {
+    exiger_la_ci();
+    let fichier = File::open(chemin).unwrap_or_else(|e| panic!("{} : {e}", chemin.display()));
+    let mut lecteur = png::Decoder::new(BufReader::new(fichier))
+        .read_info()
+        .unwrap_or_else(|e| panic!("{} : {e}", chemin.display()));
+    let taille = lecteur
+        .output_buffer_size()
+        .unwrap_or_else(|| panic!("{} : image trop grande", chemin.display()));
+    let mut pixels = vec![0u8; taille];
+    let image = lecteur
+        .next_frame(&mut pixels)
+        .unwrap_or_else(|e| panic!("{} : {e}", chemin.display()));
+    assert!(
+        image.color_type == png::ColorType::Rgb && image.bit_depth == png::BitDepth::Eight,
+        "{} : {:?} sur {:?}, pas du RGB de 8 bits",
+        chemin.display(),
+        image.color_type,
+        image.bit_depth
+    );
+    pixels.truncate(image.buffer_size());
+    (image.width, image.height, pixels)
+}
+
+/// La fenêtre de premier niveau, visible et titrée, du processus de l'application ; panique si ce
+/// processus n'en a pas exactement une : un essai qui la lit doit savoir laquelle.
+fn fenetre_principale(appli: &Appli) -> HWND {
+    let fenetres: Vec<HWND> = fenetres_de_premier_niveau()
+        .into_iter()
+        .filter(|&h| pid_de(h) == appli.pid && visible(h) && !titre(h).is_empty())
+        .collect();
+    assert!(
+        fenetres.len() == 1,
+        "{} (PID {}) a {} fenêtres de premier niveau visibles et titrées, pas une seule",
+        appli.nom,
+        appli.pid,
+        fenetres.len()
+    );
+    fenetres[0]
+}
+
+/// Le rectangle `r` de Windows : son coin haut gauche, puis sa taille ; panique s'il est renversé.
+fn rectangle_de(r: RECT) -> (i32, i32, u32, u32) {
+    let taille = |debut: i32, fin: i32| {
+        u32::try_from(fin - debut).unwrap_or_else(|_| panic!("rectangle renversé : {r:?}"))
+    };
+    (
+        r.left,
+        r.top,
+        taille(r.left, r.right),
+        taille(r.top, r.bottom),
+    )
+}
+
+/// La fenêtre de premier niveau, visible et titrée, du processus de l'application, en HWND
+/// décimal, tel que `--proprietaire` le prend ; panique s'il n'y en a pas exactement une.
+pub fn fenetre_de(appli: &Appli) -> isize {
+    exiger_la_ci();
+    fenetre_principale(appli).0 as isize
+}
+
+/// Le propriétaire de la fenêtre de l'application (`GetWindow`, `GW_OWNER`), en HWND décimal, si
+/// elle en a un.
+pub fn proprietaire_de(appli: &Appli) -> Option<isize> {
+    exiger_la_ci();
+    // SAFETY: lecture d'une fenêtre ; une erreur ou un nul disent « sans propriétaire ».
+    unsafe { GetWindow(fenetre_principale(appli), GW_OWNER) }
+        .ok()
+        .filter(|p| !p.is_invalid())
+        .map(|p| p.0 as isize)
+}
+
+/// Le rectangle de la fenêtre de l'application, à l'écran, ombre et bordure invisible comprises
+/// (`GetWindowRect`) : le témoin de ce qu'une capture rogne. Panique s'il ne se lit pas.
+pub fn rectangle(appli: &Appli) -> (i32, i32, u32, u32) {
+    exiger_la_ci();
+    let mut lu = RECT::default();
+    // SAFETY: `lu` vit le temps de l'appel.
+    unsafe { GetWindowRect(fenetre_principale(appli), &raw mut lu) }
+        .unwrap_or_else(|e| panic!("GetWindowRect : {e}"));
+    rectangle_de(lu)
+}
+
+/// La zone cliente de la fenêtre de l'application, à l'écran : son coin haut gauche
+/// (`ClientToScreen`), puis sa taille (`GetClientRect`). Panique si elle ne se lit pas.
+pub fn zone_cliente(appli: &Appli) -> (i32, i32, u32, u32) {
+    exiger_la_ci();
+    let fenetre = fenetre_principale(appli);
+    let mut zone = RECT::default();
+    // SAFETY: `zone` vit le temps de l'appel.
+    unsafe { GetClientRect(fenetre, &raw mut zone) }
+        .unwrap_or_else(|e| panic!("GetClientRect : {e}"));
+    let mut coin = POINT {
+        x: zone.left,
+        y: zone.top,
+    };
+    // SAFETY: `coin` vit le temps de l'appel.
+    let porte = unsafe { ClientToScreen(fenetre, &raw mut coin) };
+    assert!(porte.as_bool(), "ClientToScreen a échoué");
+    let (_, _, largeur, hauteur) = rectangle_de(zone);
+    (coin.x, coin.y, largeur, hauteur)
+}
+
+/// Le cadre de DWM de la fenêtre de l'application, à l'écran (`DWMWA_EXTENDED_FRAME_BOUNDS`) : le
+/// rectangle visible, sans l'ombre. Panique s'il ne se lit pas.
+pub fn cadre_dwm(appli: &Appli) -> (i32, i32, u32, u32) {
+    exiger_la_ci();
+    let mut cadre = RECT::default();
+    // SAFETY: `cadre` est un `RECT`, dont la taille est passée.
+    unsafe {
+        DwmGetWindowAttribute(
+            fenetre_principale(appli),
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut cadre).cast(),
+            u32::try_from(size_of::<RECT>()).expect("la taille de RECT"),
+        )
+    }
+    .unwrap_or_else(|e| panic!("DwmGetWindowAttribute : {e}"));
+    rectangle_de(cadre)
+}
+
+/// La position du pointeur, à l'écran (`GetCursorPos`) ; panique si elle ne se lit pas.
+pub fn position_du_pointeur() -> (i32, i32) {
+    exiger_la_ci();
+    let mut point = POINT::default();
+    // SAFETY: `point` vit le temps de l'appel.
+    unsafe { GetCursorPos(&raw mut point) }.unwrap_or_else(|e| panic!("GetCursorPos : {e}"));
+    (point.x, point.y)
+}
+
+/// Le DPI de la fenêtre de l'application (`GetDpiForWindow`) : celui de son écran, puisque
+/// l'application est sensible au DPI de chaque écran, quoi que soit le processus des essais.
+pub fn dpi(appli: &Appli) -> u32 {
+    exiger_la_ci();
+    // SAFETY: lecture d'une fenêtre ; une fenêtre détruite depuis rend 0.
+    unsafe { GetDpiForWindow(fenetre_principale(appli)) }
+}
+
+/// Panique si la fenêtre de l'application n'est pas à 96 DPI : le processus des essais n'est pas
+/// sensible au DPI, et ses pixels n'égalent ceux de `pilote` qu'à 96 DPI. Chaque essai qui compare
+/// des pixels de `pilote` à ceux des essais, ou vise un point de la page, commence par elle.
+pub fn exiger_96_dpi(appli: &Appli) {
+    exiger_la_ci();
+    let lu = dpi(appli);
+    assert!(
+        lu == 96,
+        "le runner n'est pas à 96 DPI : l'essai ne prouverait rien ({lu} DPI)"
+    );
+}
+
+/// Le PID de la fenêtre de premier niveau sous le point d'écran (`WindowFromPoint`, qui rend la
+/// fenêtre fille, puis `GetAncestor`, `GA_ROOT`) ; `None` s'il n'y a aucune fenêtre sous le point,
+/// ou que son processus ne se lit pas.
+pub fn fenetre_au_point(x: i32, y: i32) -> Option<u32> {
+    exiger_la_ci();
+    // SAFETY: lectures de fenêtres ; une fenêtre nulle rend une racine nulle.
+    let racine = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+    Some(pid_de(racine)).filter(|&pid| pid != 0)
+}
+
+/// Le bureau virtuel, tous les écrans compris (`GetSystemMetrics`) : son coin haut gauche, qui peut
+/// être négatif, puis sa taille.
+pub fn bureau_virtuel() -> (i32, i32, u32, u32) {
+    exiger_la_ci();
+    // SAFETY: lectures de mesures du système, qui ne prennent qu'un indice.
+    let (x, y, largeur, hauteur) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    (
+        x,
+        y,
+        u32::try_from(largeur).expect("la largeur du bureau virtuel"),
+        u32::try_from(hauteur).expect("la hauteur du bureau virtuel"),
+    )
+}
+
+/// Les HWND (`CurrentNativeWindowHandle`, en décimal, 0 pour un élément sans fenêtre) des enfants
+/// directs de la fenêtre de l'application dans la vue de contrôle de l'automatisation, celle que
+/// lit `pilote` (`ElementFromHandle`, puis `ControlViewWalker`, `GetFirstChildElement` et
+/// `GetNextSiblingElement`), lus sur un fil neuf initialisé en MTA, comme `pilote` lit l'arbre
+/// (ADR-0005, « Ce que la tranche 2 précise ou change », COM en MTA). Panique si l'automatisation
+/// ne s'ouvre pas ou qu'une lecture échoue : la panique du fil est rendue telle quelle.
+pub fn enfants_uia(appli: &Appli) -> Vec<isize> {
+    exiger_la_ci();
+    let fenetre = fenetre_de(appli);
+    let fil = thread::Builder::new()
+        .name("enfants-uia".into())
+        .spawn(move || {
+            // SAFETY: aucun argument réservé ; un appel sur ce fil neuf, équilibré plus bas par
+            // `CoUninitialize` s'il a réussi.
+            let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            assert!(com.is_ok(), "CoInitializeEx : {com:?}");
+            let lus = lire_les_enfants_uia(fenetre);
+            // SAFETY: équilibre l'initialisation réussie de ce fil, après la dernière lecture,
+            // dont chaque interface est déjà relâchée.
+            unsafe { CoUninitialize() };
+            lus
+        })
+        .expect("le fil de l'automatisation");
+    fil.join()
+        .unwrap_or_else(|panique| std::panic::resume_unwind(panique))
+}
+
+/// Les enfants directs de la fenêtre `fenetre` dans la vue de contrôle, chacun par son HWND, sur le
+/// fil courant, où COM est initialisé. Le dernier frère passé, l'automatisation rend un pointeur
+/// nul, que la crate `windows` donne en erreur de code 0 : c'est la fin, toute autre erreur panique.
+fn lire_les_enfants_uia(fenetre: isize) -> Vec<isize> {
+    let suivant = |lu: windows::core::Result<IUIAutomationElement>, appel: &str| match lu {
+        Ok(element) => Some(element),
+        Err(e) if e.code().0 == 0 => None,
+        Err(e) => panic!("{appel} : {e}"),
+    };
+    // SAFETY: COM est initialisé sur ce fil ; le CLSID est une constante de la crate ; chaque
+    // interface obtenue est tenue par la crate, appelée sur ce fil, et relâchée à sa sortie de
+    // portée, avant le retour.
+    unsafe {
+        let client: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+            .unwrap_or_else(|e| panic!("l'automatisation ne s'ouvre pas : {e}"));
+        let racine = client
+            .ElementFromHandle(HWND(fenetre as *mut core::ffi::c_void))
+            .unwrap_or_else(|e| panic!("ElementFromHandle : {e}"));
+        let marcheur = client
+            .ControlViewWalker()
+            .unwrap_or_else(|e| panic!("ControlViewWalker : {e}"));
+        let mut lus = Vec::new();
+        let mut enfant = suivant(
+            marcheur.GetFirstChildElement(&racine),
+            "GetFirstChildElement",
+        );
+        while let Some(element) = enfant {
+            let h = element
+                .CurrentNativeWindowHandle()
+                .unwrap_or_else(|e| panic!("CurrentNativeWindowHandle : {e}"));
+            lus.push(h.0 as isize);
+            enfant = suivant(
+                marcheur.GetNextSiblingElement(&element),
+                "GetNextSiblingElement",
+            );
+        }
+        lus
     }
 }
 
