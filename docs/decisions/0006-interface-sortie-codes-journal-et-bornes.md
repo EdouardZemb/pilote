@@ -658,14 +658,16 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `tests/essais_gestes.rs`, `invoquer_un_bouton`, `focaliser_porte_le_focus`,
   `choisir_coche_une_case`, `choisir_attend_une_case_lente`, `choisir_un_bouton_radio_par_dans`,
   `element_disparu_sort_en_2` et `defilables_et_defiler` : chaque geste sort en 0 sans ligne ;
-  `choisir` coche une case décochée, et ne touche pas à une case cochée ; il attend l'état d'une
-  case qui ne se coche que 300 ms après son clic, sans la rebasculer ; il choisit un bouton radio
-  que `--dans` départage ; une case que son clic retire de la page sort en 2 ; `defiler --a 100`
-  mène le cadre en bas sans lui donner le focus, qu'il peut prendre. `invoquer`, `focaliser` et
-  `choisir` sur une case y sont la première lecture de la page ; le choix du bouton radio ne l'est
-  pas : dans l'arbre réduit de cette première lecture, un bouton radio n'offre pas SelectionItem,
-  `choisir` y sort en 3, et l'essai attend d'abord que la lecture dise choisi le bouton coché au
-  chargement (LE-3 du registre).
+  `choisir` coche une case décochée, et ne touche pas à une case cochée ; il sort en 0, sans la
+  rebasculer, sur une case qui ne se coche que 300 ms après son clic (que la sonde attende, le
+  domaine seul le prouve) ; il choisit un bouton radio, et, des trois boutons « Toutes » de la
+  page, celui du groupe que `--dans` nomme, sans toucher aux deux autres ; une case que son clic
+  retire de la page sort en 2 ; `defiler --a 100` mène le cadre en bas sans lui donner le focus,
+  qu'il peut prendre. `invoquer`, `focaliser` et `choisir` sur une case y sont la première lecture
+  de la page ; `defiler` ne l'est pas, qui suit `defilables`, ni le choix du bouton radio : dans
+  l'arbre réduit de cette première lecture, un bouton radio n'offre pas SelectionItem, `choisir` y
+  sort en 3, et l'essai attend d'abord que la lecture dise choisi le bouton coché au chargement
+  (LE-3 du registre).
 - **Les codes et les messages des gestes de l'automatisation** (« Les codes de sortie », « Les
   messages ») : `src/domaine/automatisation.rs`, `premier_plan_perdu_avant_le_geste`,
   `seconde_bascule_rejuge_le_premier_plan`, `invoquer_un_element_sans_le_geste_sort_en_3`,

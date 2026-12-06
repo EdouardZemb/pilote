@@ -306,10 +306,11 @@ quart de pixel tient sous l'arrondi par défaut comme au plus proche. La documen
 `MOUSEINPUT` ne dit que « de 0 à 65 535, (65535, 65535) au coin bas droit » : à l'échelle de
 65 535 sur `étendue − 1`, ce point tomberait un pixel avant au-delà des trois quarts de
 l'étendue. L'essai `clic_au_bord_du_bureau_virtuel` (`tests/essais_gestes.rs`) a départagé : sur
-le bureau virtuel du runner de la CI, un seul écran de 1 024 × 768 à 96 DPI, un clic visé sur la
-dernière colonne, aux neuf dixièmes de la hauteur, laisse le pointeur en (1023, 691), le pixel visé
-sur chaque axe, quand l'échelle de 65 535 l'aurait laissé en (1022, 690). Windows lit donc ces
-coordonnées à l'échelle de 65 536, et la formule au quart de pixel reste.
+le bureau virtuel du runner de la CI, de 1 024 × 768 à 96 DPI, un clic visé sur la dernière
+colonne, aux neuf dixièmes de la hauteur, laisse le pointeur en (1023, 691), le pixel visé sur
+chaque axe, quand l'échelle de 65 535 sur `étendue − 1` l'aurait laissé en (1022, 690). Windows ne
+lit donc pas ces coordonnées à cette échelle, et la formule au quart de pixel reste. La mesure ne
+sépare pas 65 536 de 65 535 sur l'étendue entière, qui donnent ici le même pixel.
 
 Un refus d'avant l'activation n'a rien restauré, rien demandé, rien envoyé. Aux tranches suivantes :
 `taille` et `fermer` prennent la fenêtre retenue, le verrou, le poste verrouillé et le niveau
@@ -849,7 +850,7 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   dernière colonne du bureau virtuel ; un bouton d'une page de WebView2 reçoit le clic, le clic
   droit, sans clic gauche, et le double clic ; les boutons inversés par `SwapMouseButton`, le clic
   reste un clic gauche ; un point sous une fenêtre toujours au-dessus refuse sans que ni elle ni W
-  reçoive rien, et un point découvert de la même fenêtre passe ; un point hors de la zone refuse
+  reçoive de clic, et un point découvert de la même fenêtre passe ; un point hors de la zone refuse
   sans que le pointeur bouge ; trois crans vers le bas descendent la liste sous le point, trois
   vers le haut la ramènent en haut.
 - **La garde de chaque clic et de chaque cran** (« Le premier plan accepté ») :

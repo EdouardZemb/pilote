@@ -9,16 +9,19 @@
 //! compte d'événements qui ne doivent pas venir se fait après `CALME` ; une preuve négative a son
 //! témoin, une précondition vérifiée qui la rend probante.
 //!
-//! Sauf `choisir_un_bouton_radio_par_dans`, aucun essai ne fait lire l'application avant son
-//! geste : chaque geste est la première lecture que l'automatisation fait de la page, celle dont
-//! Chromium ne sert qu'un arbre réduit (LE-3 du registre). Un essai vert dit donc aussi que le
-//! geste tient sur cet arbre. Un bouton radio n'y offre pas son motif, et `choisir` y sort en 3 :
-//! l'essai du bouton radio attend d'abord l'arbre complet.
+//! Quatre gestes sont la première lecture que l'automatisation fait de la page, celle dont
+//! Chromium ne sert qu'un arbre réduit (LE-3 du registre) : `invoquer` (un bouton, et l'élément
+//! sans Invoke), `focaliser`, `choisir` sur une case, et la lecture `defilables`. Leur essai vert
+//! dit donc aussi que le geste tient en première lecture. `defiler` n'y est pas essayé : il suit
+//! `defilables`. Un bouton radio n'offre pas son motif dans l'arbre réduit, et `choisir` y sort en
+//! 3 : l'essai du bouton radio attend d'abord l'arbre complet. `clic` et `molette` ne lisent pas
+//! l'automatisation.
 //!
 //! Chaque essai du pointeur commence par `exiger_96_dpi` : ses points sont des positions CSS de la
 //! page, et ses comparaisons lisent la zone cliente depuis le processus des essais, qui n'est pas
 //! sensible au DPI. Seul `clic_clique_au_point` pose sa fenêtre en (100, 100) : les autres la
-//! posent ailleurs, pour que le pointeur qu'ils laissent ne soit jamais déjà au point qu'il vise.
+//! posent ailleurs (`AILLEURS`), assez loin pour que le pointeur laissé par cet essai ne soit pas
+//! sur leur bouton « Cible ».
 
 #![cfg(windows)]
 
@@ -49,8 +52,11 @@ const APPLI: &str = "appli-essai";
 const PLACE: [&str; 4] = ["--position", "100,100", "--taille", "800,600"];
 
 /// La place de la fenêtre des autres essais qui visent un point de la page : la même zone cliente,
-/// ailleurs à l'écran.
-const AILLEURS: [&str; 4] = ["--position", "140,120", "--taille", "800,600"];
+/// ailleurs à l'écran. L'écart à `PLACE`, 80 vers la droite et 40 vers le haut, dépasse la moitié
+/// du bouton « Cible », de 100 × 50 : le pointeur que `clic_clique_au_point` laisse au centre du
+/// sien n'est pas sur celui de cette fenêtre, et un clic qui presserait sans déplacer le pointeur
+/// n'y toucherait pas la cible.
+const AILLEURS: [&str; 4] = ["--position", "180,60", "--taille", "800,600"];
 
 /// Le centre du bouton « Cible », que la page pose en (300, 200), large de 100 et haut de 50, dans
 /// la zone cliente.
@@ -238,6 +244,7 @@ fn element_disparu_sort_en_2() {
     eprintln!("choisir une case fugace : {} ms", c.duree.as_millis());
     exiger_l_arret(&c, 2, "l'élément a disparu");
     attendre_un(&appli, "clic", "case-fugace");
+    thread::sleep(CALME);
     let t = viser(&profil, "trouver", &["--id", "case-fugace"]);
     exiger_l_arret(&t, 2, "aucun élément ne répond au sélecteur");
 }
@@ -265,9 +272,11 @@ fn choisir_coche_une_case() {
     );
 }
 
-/// La case lente ne se coche que 300 ms après son clic : `choisir` attend son état avant de juger,
-/// au lieu de la rebasculer. La page n'a reçu qu'un clic et n'a écrit qu'un `change` ; une seconde
-/// bascule en donnerait deux de chaque.
+/// La case lente ne se coche que 300 ms après son clic : `choisir` sort en 0 sans la rebasculer.
+/// La page n'a reçu qu'un clic et n'a écrit qu'un `change` ; une seconde bascule en donnerait deux
+/// de chaque. Que la sonde attende l'état, c'est le domaine qui le prouve
+/// (`choisir_attend_l_etat_avant_de_rebasculer`) : ici, la durée du geste s'écrit sans se juger,
+/// un `choisir` qui n'attend rien, celui de la case fugace, durant déjà autant que ce délai.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn choisir_attend_une_case_lente() {
@@ -290,8 +299,12 @@ fn choisir_attend_une_case_lente() {
     assert!(etats(&t).contains(&"coche"), "{t}");
 }
 
-/// `choisir` choisit un bouton radio, que `--dans` départage par son groupe : la page écrit le
-/// `change` de « Ronde », et la lecture le dit choisi. Le geste ne vient pas en première lecture :
+/// `choisir` choisit un bouton radio, que `--dans` désigne par son groupe : la page écrit le
+/// `change` de « Ronde », et la lecture le dit choisi. Puis `--dans` départage : la page porte
+/// trois boutons « Toutes », un par groupe, et `--dans Forme` choisit celui de « Forme », que le
+/// choix de « Ronde » vient de vider, sans toucher aux deux autres. Un `choisir` sourd à `--dans`
+/// refuserait trois éléments, ou viserait un bouton déjà choisi, qui ne reçoit rien. Le geste ne
+/// vient pas en première lecture :
 /// Chromium ne sert d'abord qu'un arbre réduit, où un bouton radio n'offre pas SelectionItem, et
 /// `choisir` y sort en 3, « l'élément n'offre ni Toggle ni SelectionItem », sans rien envoyer à la
 /// page (LE-3 du registre). L'essai attend donc que la lecture dise choisi le bouton « Toutes » du
@@ -328,6 +341,34 @@ fn choisir_un_bouton_radio_par_dans() {
     thread::sleep(CALME);
     let t = seule_ligne(&viser(&profil, "trouver", &["--id", "forme-ronde"]));
     assert!(etats(&t).contains(&"choisi"), "{t}");
+    assert!(
+        recus(&appli, "change", "forme-toutes").is_empty(),
+        "{:?}",
+        appli.lignes()
+    );
+    let c = viser(
+        &profil,
+        "choisir",
+        &[
+            "--type",
+            "RadioButton",
+            "--nom",
+            "Toutes",
+            "--dans",
+            "Forme",
+        ],
+    );
+    exiger_le_geste(&c);
+    let change = attendre_un(&appli, "change", "forme-toutes");
+    assert_eq!(change.etat, "true", "{:?}", appli.lignes());
+    thread::sleep(CALME);
+    for ailleurs in ["couleur-toutes", "taille-toutes"] {
+        assert!(
+            recus(&appli, "change", ailleurs).is_empty(),
+            "{ailleurs} : {:?}",
+            appli.lignes()
+        );
+    }
 }
 
 /// `focaliser` porte le focus sur l'élément : la page en écrit le `focus`, et `focus` le rend. Le
@@ -479,13 +520,18 @@ fn clic_au_bord_du_bureau_virtuel() {
 
 /// Les boutons de la souris inversés, `clic` clique encore à gauche : Windows lit les boutons de
 /// `SendInput` comme les boutons physiques, et le domaine les échange. Sans cet échange, la page
-/// écrirait un `droit` et aucun `clic`. Le témoin : le réglage se lit bien inversé avant le clic.
+/// écrirait un `droit` et aucun `clic`. Les témoins : le réglage ne se lit pas inversé avant la
+/// garde, qui le remettrait d'office à l'endroit, et il se lit bien inversé avant le clic.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn boutons_inverses_cliquent_a_gauche() {
     let appli = lancer_appli(APPLI, &AILLEURS);
     exiger_96_dpi(&appli);
     let profil = Profil::neuf("boutons-inverses");
+    assert!(
+        !boutons_sont_inverses(),
+        "les boutons de la souris sont déjà inversés : la garde ne les remettrait pas comme avant"
+    );
     let _inverses = BoutonsInverses::poser();
     assert!(
         boutons_sont_inverses(),
