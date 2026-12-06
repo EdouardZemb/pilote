@@ -505,6 +505,21 @@ mod tests {
             );
             assert!(b.envois().is_empty(), "{s}");
         }
+        // Après les positions 3 à 11 : l'activation demandée, puis les touches relues.
+        let mut b = FauxBureau::avec_appli();
+        b.premier_plan = None;
+        b.dpi_par_ecran = false;
+        assert_eq!(
+            x(&mut b, "clic --fenetre appli-essai --x 10 --y 20"),
+            echoue("pilote n'est pas sensible au DPI")
+        );
+        assert!(appele(&b, |a| matches!(a, AppelFaux::Demande(_))));
+        let touches = b
+            .appels
+            .iter()
+            .rposition(|a| *a == AppelFaux::TouchesEnfoncees)
+            .unwrap();
+        assert_eq!(b.appels.get(touches + 1), Some(&AppelFaux::SensibleAuDpi));
     }
 
     #[test]
@@ -569,30 +584,29 @@ mod tests {
             debut = i + 1;
         }
         assert_eq!(compte(&b, &AppelFaux::BoutonsInverses), 1);
+        // Les boutons se lisent avant le premier plan accepté de la première garde : le dernier
+        // triplet avant la première lecture de la zone cliente.
         let inverses = b
             .appels
             .iter()
             .position(|a| *a == AppelFaux::BoutonsInverses)
             .unwrap();
-        let triplet = [
-            AppelFaux::PremierPlan,
-            AppelFaux::Processus,
-            AppelFaux::PremierPlan,
-        ];
-        let premier_triplet = b
+        let zone = b
             .appels
-            .windows(3)
-            .enumerate()
-            .skip(inverses)
-            .find(|(_, w)| *w == triplet)
-            .map(|(k, _)| k)
+            .iter()
+            .position(|a| *a == AppelFaux::ZoneCliente(IdFenetre(1)))
             .unwrap();
-        assert!(inverses < premier_triplet);
-        assert!(
-            !b.appels[..inverses].contains(&AppelFaux::ZoneCliente(IdFenetre(1))),
-            "{:?}",
-            b.appels
-        );
+        let premiere_garde = b.appels[..zone]
+            .windows(3)
+            .rposition(|w| {
+                *w == [
+                    AppelFaux::PremierPlan,
+                    AppelFaux::Processus,
+                    AppelFaux::PremierPlan,
+                ]
+            })
+            .unwrap();
+        assert!(inverses < premiere_garde, "{:?}", b.appels);
     }
 
     #[test]
@@ -611,6 +625,16 @@ mod tests {
         );
         assert!(b.envois().is_empty());
         let mut b = dialogue(0x2000);
+        b.niveaux = vec![(101, None)];
+        assert_eq!(
+            x(&mut b, "clic --fenetre appli-essai --x 10 --y 20"),
+            refus("niveau d'intégrité illisible")
+        );
+        assert!(b.envois().is_empty());
+        // Le jumeau de `premier_plan_verifie_avant_chaque_unite` sous un dialogue d'un autre
+        // processus : son niveau, puis celui de pilote, se lisent entre la fenêtre sous le point
+        // et la seule relecture.
+        let mut b = dialogue(0x2000);
         assert_eq!(
             x(
                 &mut b,
@@ -620,6 +644,24 @@ mod tests {
         );
         assert_eq!(b.envois().len(), 3);
         assert_eq!(compte(&b, &AppelFaux::Niveau(Some(101))), 1);
+        assert!(premier_plan_juste_avant(&b), "{:?}", b.appels);
+        let envoi = b
+            .appels
+            .iter()
+            .position(|a| matches!(a, AppelFaux::Envoi(_)))
+            .unwrap();
+        let sous = b.appels[..envoi]
+            .iter()
+            .rposition(|a| matches!(a, AppelFaux::FenetreSous(_)))
+            .unwrap();
+        assert_eq!(
+            b.appels[sous + 1..envoi],
+            [
+                AppelFaux::Niveau(Some(101)),
+                AppelFaux::Niveau(None),
+                AppelFaux::PremierPlan
+            ]
+        );
     }
 
     // Le jumeau de `premier_plan_verifie_avant_chaque_unite` pour le pointeur : avant chaque
@@ -696,6 +738,25 @@ mod tests {
             x(&mut b, "clic --fenetre appli-essai --x 10 --y 20"),
             echoue("SendInput a inséré 2 événements sur 3 ; relâchement : 1 sur 1")
         );
+    }
+
+    // Rien d'inséré sort en 3, quel que soit le premier plan relu : le pointeur ne rejuge pas le
+    // premier plan après l'envoi, à la différence de la frappe (ADR-0006, « Les codes de sortie »).
+    #[test]
+    fn clic_non_insere_sort_en_3() {
+        for vole in [false, true] {
+            let mut b = FauxBureau::avec_appli();
+            b.insertions = VecDeque::from([0]);
+            if vole {
+                b.vol = Some((1, autre()));
+            }
+            assert_eq!(
+                x(&mut b, "clic --fenetre appli-essai --x 10 --y 20"),
+                echoue("SendInput a inséré 0 événements sur 3"),
+                "{vole}"
+            );
+            assert_eq!(b.envois().len(), 1, "{vole}");
+        }
     }
 
     // Le jumeau d'`ajout_au_journal_rate_apres_un_geste_sort_en_3` pour le pointeur : l'envoi

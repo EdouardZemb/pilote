@@ -270,7 +270,7 @@ dialogue modal peut ne rendre la main qu'à sa fermeture, et le délai de transa
 que le geste a agi ; une session qui lirait un simple échec le rejouerait.
 
 Pour `clic` et `molette`, les positions 1 à 11 des gestes du clavier, sans texte ni Verr. Maj à
-juger, puis :
+juger (la règle du champ de KeePassXC ne vaut que pour la frappe), puis :
 
 12. la sensibilité de `pilote` au DPI de chaque écran (3, « échec du système : pilote n'est pas
     sensible au DPI ») : sans elle, la zone cliente et la fenêtre sous le point se liraient en
@@ -289,7 +289,10 @@ juger, puis :
     processus de la fenêtre sous le point, s'il n'est pas encore jugé. Puis la seule relecture du
     premier plan, égale ; puis ce même point normalisé, le lot de l'unité bâti sur lui, l'envoi
     d'un seul tenant, compté comme un geste (« Après un geste »), la cadence. Un envoi que Windows
-    n'insère pas en entier sort en 3, après le relâchement tenté (« Les lots »).
+    n'insère pas en entier sort en 3, après le relâchement tenté (« Les lots »), et un envoi qu'il
+    n'insère pas du tout aussi : à la différence de la frappe, le premier plan ne se relit pas
+    après l'envoi, si bien qu'un vol qui fait bloquer l'envoi par UIPI sort en 3, et non en 1,
+    sans que rien soit parti.
 
 Un clic sur le contenu de WebView2 passe, une fenêtre qui recouvre le point fait refuser. Aucun lot
 ne se calcule d'avance : une fenêtre qui bouge entre deux crans emmène le point du cran suivant, et
@@ -807,20 +810,22 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   bureau virtuel ; un clic, un double clic et un cran partent chacun d'un seul lot, le déplacement
   en tête ; les boutons inversés s'échangent ; un point hors de la zone, hors de l'écran ou
   recouvert refuse en 1 sans rien envoyer, un dialogue de W sous le point passe ; la zone cliente
-  illisible et l'absence de sensibilité au DPI sortent en 3 ; un premier plan perdu arrête la
-  molette en comptant les crans partis ; chaque cran relit la zone et vise le point qu'elle donne ;
-  les boutons inversés se lisent une fois, avant la première garde ; les touches de modification,
-  avant et après l'activation, et le niveau de P arrêtent avant tout envoi.
+  illisible et l'absence de sensibilité au DPI, jugée après la position 11, sortent en 3 ; un
+  premier plan perdu arrête la molette en comptant les crans partis ; chaque cran relit la zone et
+  vise le point qu'elle donne ; les boutons inversés se lisent une fois, avant la première garde ;
+  les touches de modification, avant et après l'activation, et le niveau de P arrêtent avant tout
+  envoi.
 - **La garde de chaque clic et de chaque cran** (« Le premier plan accepté ») :
   `src/domaine/pointeur.rs`, `premier_plan_juste_avant_chaque_envoi_du_pointeur` et
   `niveau_d_un_dialogue_sous_le_point` : chaque envoi d'un clic, d'un double clic et d'un cran suit
   le premier plan accepté, les lectures du point, puis une seule relecture ; le niveau d'une
-  fenêtre sous le point, d'un autre processus que P, se juge avant son premier envoi, plus élevé
-  ou illisible : 1.
+  fenêtre sous le point, d'un autre processus que P, se juge avant son premier envoi, entre la
+  fenêtre sous le point et la relecture, une fois pour trois crans ; plus élevé ou illisible : 1.
 - **Le clic compte comme un geste** (« Le journal », « Après un geste ») :
-  `src/domaine/pointeur.rs`, `clic_compte_comme_un_geste` et
-  `clic_insere_en_partie_relache_le_bouton` : une ligne perdue après un clic sort en 3 ; un envoi
-  inséré en partie relâche le bouton enfoncé, puis sort en 3.
+  `src/domaine/pointeur.rs`, `clic_compte_comme_un_geste`,
+  `clic_insere_en_partie_relache_le_bouton` et `clic_non_insere_sort_en_3` : une ligne perdue
+  après un clic sort en 3 ; un envoi inséré en partie relâche le bouton enfoncé, puis sort en 3 ;
+  un envoi qui n'insère rien sort en 3, le premier plan volé ou non.
 
 ## Révision
 
