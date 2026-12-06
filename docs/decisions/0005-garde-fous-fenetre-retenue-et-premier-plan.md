@@ -4,6 +4,7 @@
 - **Contexte amont** : [ADR-0002](0002-garde-fous-dans-le-code.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 5, 6 et 9 ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 1, 3, 5, 8, 10, 11 et 13
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
+- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir
 
 ## Contexte
 
@@ -207,9 +208,9 @@ le domaine et testé.
 ### Les gestes et l'ordre des gardes
 
 Les gestes activent la fenêtre d'eux-mêmes, puis vérifient le premier plan avant chaque unité :
-chaque combinaison, chaque caractère, et, aux tranches suivantes, chaque clic, chaque cran et chaque
-appel de l'automatisation. Une fenêtre qui vole le premier plan arrête la frappe (1, « le premier
-plan a changé : <k> unités sur <n> sont parties »). Cette garde a une limite, inhérente à Win32 :
+chaque combinaison, chaque caractère, chaque appel de l'automatisation qui agit, et, aux tranches
+suivantes, chaque clic et chaque cran. Une fenêtre qui vole le premier plan arrête la frappe (1,
+« le premier plan a changé : <k> unités sur <n> sont parties »). Cette garde a une limite, inhérente à Win32 :
 entre le dernier contrôle du premier plan et le moment où Windows traite l'envoi, une unité peut
 encore partir vers une fenêtre qui vient de voler le premier plan. C'est la fenêtre résiduelle
 d'une unité : aucun contrôle fait avant l'envoi ne la ferme, et la garde arrête l'unité suivante.
@@ -244,6 +245,28 @@ Pour `activer`, `touche` et `taper`, dans cet ordre, une position un test :
     changé », s'il n'est plus accepté, puisque UIPI bloque sans erreur l'envoi vers une fenêtre plus
     élevée qui vient de le prendre ; 3 s'il l'est encore. Un envoi inséré en partie sort en 3, après
     le relâchement tenté (« Les lots »).
+
+Pour `focaliser`, `invoquer`, `choisir` et `defiler`, dans cet ordre, les positions 1 à 10 des
+gestes du clavier, l'analyse exigeant une option du sélecteur (64, « sélecteur vide : … »), sans
+texte ni Verr. Maj à juger (la règle du champ de KeePassXC ne vaut que pour la frappe), puis :
+
+11. la réponse de W (3), puis l'ouverture de l'automatisation (3) ;
+12. l'arbre de W, borné comme celui d'une lecture et sondé s'il est vide, 2 s au plus (3, ou 2
+    pour l'élément disparu ; « Ce qu'on lit reste dans la fenêtre retenue ») ;
+13. l'élément choisi par le sélecteur (2), puis le motif lu dans l'arbre (3) ;
+14. avant chaque appel qui agit (`SetFocus`, `Invoke`, `Toggle`, `Select`, `SetScrollPercent`),
+    sa garde (« Le premier plan accepté ») : une unité y est un appel qui agit, et le refus, « le
+    premier plan a changé : <k> unités sur <n> sont parties », compte ceux qui sont partis et ceux
+    que le geste prévoit à ce moment (1, et 2 pour la seconde bascule de `choisir`), si bien
+    qu'une session sait qu'une première bascule a déjà changé l'état ; puis l'appel, compté comme
+    un geste dès avant de partir (« Le journal », « Après un geste »).
+
+Les sondes d'état de `choisir` ne demandent pas le premier plan : elles ne font que lire, et la
+seconde bascule a sa garde. Les touches de modification ne se relisent pas après l'activation : un
+appel de l'automatisation ne frappe rien. Un délai de l'automatisation dépassé que rend l'appel qui
+agit, et non une lecture, sort en 3 en disant que le geste a pu agir : un `Invoke` qui ouvre un
+dialogue modal peut ne rendre la main qu'à sa fermeture, et le délai de transaction le coupe après
+que le geste a agi ; une session qui lirait un simple échec le rejouerait.
 
 Un refus d'avant l'activation n'a rien restauré, rien demandé, rien envoyé. Aux tranches suivantes :
 pour `clic` et `molette`, le point tombe dans la zone cliente, et la fenêtre de premier niveau sous
@@ -409,13 +432,15 @@ par appel, un appel refusé ou mal formé compris, formée en mémoire puis ajou
 - **Son ouverture.** Une commande valide exige le journal avant toute lecture de fenêtre et tout
   geste (1, « journal inaccessible : ouvert dans une autre application ? »). L'aide, la version et
   un refus de l'analyse y écrivent leur ligne s'il s'ouvre, sans que son échec change leur code.
-- **Après un geste**, c'est-à-dire dès qu'une restauration, une demande du premier plan ou un envoi
-  est parti, une ligne qui ne parvient pas au journal fait sortir en 3, « échec du système : le
-  journal n'a pas reçu sa ligne », sauf si la commande échouait déjà en 3. Sans geste, elle ne
-  change pas l'issue.
+- **Après un geste**, c'est-à-dire dès qu'une restauration, une demande du premier plan, un envoi
+  ou un appel de l'automatisation qui agit est parti, une ligne qui ne parvient pas au journal
+  fait sortir en 3, « échec du système : le journal n'a pas reçu sa ligne », sauf si la commande
+  échouait déjà en 3. Sans geste, elle ne change pas l'issue.
 - **Une panique** se rattrape : sa ligne va au journal au code 3, et l'outil écrit la seule ligne
   « échec du système : panique ». Une panique pendant l'écriture de la ligne compte comme une ligne
   perdue ; aucune ne sort de l'outil.
+- Un appel de l'automatisation qui agit compte comme un geste dès avant de partir : il a pu agir
+  même quand il rend une erreur, un délai dépassé ou un élément disparu.
 
 ### La compétence redit les règles que l'outil ne peut pas tenir seul
 
@@ -562,6 +587,13 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
   100 ms ; un échec de la réponse de W, de l'ouverture ou de l'arbre sort en 3 (« KeePassXC »).
 - Le niveau d'intégrité d'un dialogue que W possède, d'un autre processus que P, se juge avant sa
   première unité, une fois par commande (« Le niveau d'intégrité se juge par comparaison »).
+- Les gestes de l'automatisation prennent les positions 1 à 10 des gestes du clavier, puis la
+  réponse de W, l'ouverture, l'arbre de W, l'élément et son motif ; le premier plan se vérifie
+  avant chaque appel qui agit, par la garde d'une unité, et non avant les sondes d'état de
+  `choisir` ni avant les lectures ; le refus compte les appels partis et prévus (« Les gestes et
+  l'ordre des gardes »).
+- Un appel de l'automatisation qui agit compte comme un geste dès avant de partir (« Le journal »,
+  « Après un geste »).
 
 ## Conséquences
 
@@ -696,9 +728,33 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   en 3 ; la cadence vaut 100 ms ; hors de KeePassXC, rien de l'automatisation ne se lit.
 - **Le niveau d'un dialogue d'un autre processus** (« Le niveau d'intégrité se juge par
   comparaison ») : `src/domaine/gestes.rs`, `niveau_juge_pour_un_dialogue_d_un_autre_processus` et
-  `garde_lit_entre_deux_puis_relit_le_premier_plan` : un dialogue plus élevé ou illisible refuse en
-  1 avant toute unité ; un dialogue au même niveau se juge une fois pour trois unités, et le niveau
-  de P ne se relit pas.
+  `garde_lit_entre_deux_puis_relit_le_premier_plan` ; `src/domaine/automatisation.rs`,
+  `niveau_d_un_dialogue_avant_l_agir` : un dialogue plus élevé ou illisible refuse en 1 avant toute
+  unité, appel de l'automatisation compris ; un dialogue au même niveau se juge une fois pour trois
+  unités, et le niveau de P ne se relit pas.
+- **L'ordre des gestes de l'automatisation** (« Les gestes et l'ordre des gardes ») :
+  `src/domaine/automatisation.rs`, `invoquer_agit_apres_le_premier_plan`,
+  `gestes_exigent_un_selecteur`, `geste_de_l_automatisation_prend_le_verrou`,
+  `geste_d_un_hote_qui_ne_repond_pas_sort_en_3`, `ambiguite_avant_tout_geste`,
+  `invoquer_ignore_un_element_d_une_fenetre_possedee_d_un_autre_processus`,
+  `invoquer_un_element_sans_le_geste_sort_en_3`, `choisir_sans_motif_sort_en_3` et `defiler` : le
+  sélecteur vide ou le type inconnu sortent en 64 sans lire aucune fenêtre ; le verrou, le poste, le
+  niveau et les touches précèdent la réponse de W, l'ouverture et l'arbre ; un hôte qui ne répond
+  pas sort en 3 sans rien ouvrir ; l'ambiguïté, l'élément d'une fenêtre possédée écartée et le
+  motif absent arrêtent avant tout appel qui agit.
+- **La garde avant chaque appel qui agit, pas avant les sondes** (« Les gestes et l'ordre des
+  gardes », « Le premier plan accepté ») : `src/domaine/automatisation.rs`,
+  `premier_plan_juste_avant_chaque_agir`, `premier_plan_perdu_avant_le_geste`,
+  `seconde_bascule_rejuge_le_premier_plan` et `sondes_d_etat_sans_premier_plan` : chaque appel de
+  `focaliser`, `invoquer`, `choisir` (Toggle et SelectionItem) et `defiler` suit le premier plan
+  accepté, ou, sous un dialogue d'un autre processus, son niveau puis une seule relecture ; un
+  premier plan perdu refuse en comptant les appels partis et prévus ; les sondes d'état ne lisent
+  pas le premier plan.
+- **L'appel qui agit compte comme un geste** (« Le journal », « Après un geste ») :
+  `src/domaine/automatisation.rs`, `geste_compte_avant_d_agir` et
+  `delai_pendant_le_geste_dit_qu_il_a_pu_agir` : sans restauration, demande ni envoi, une ligne
+  perdue après un appel qui agit sort en 3, que l'appel réussisse ou rende une erreur ; un délai
+  dépassé pendant le geste garde son 3 et sa ligne au journal.
 
 ## Révision
 

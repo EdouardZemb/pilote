@@ -9,6 +9,7 @@
 //! (`use std::fmt;`). Il ne ferme ni les alias (`use std as s;`), ni les blancs dans un chemin
 //! (`std :: fs`) : la relecture du code du domaine les ferme.
 
+pub mod automatisation;
 pub mod bureau;
 pub mod capture;
 pub mod cli;

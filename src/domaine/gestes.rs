@@ -14,8 +14,13 @@
 //! unité, sa garde (`garder_l_unite`, « Le premier plan accepté ») : le premier plan accepté, le
 //! niveau d'un dialogue d'un autre processus, l'arbre et le focus de KeePassXC, une seule relecture
 //! du premier plan ; l'envoi et la cadence (« La cadence »). Un refus d'avant l'activation n'a rien
-//! restauré, rien demandé, rien envoyé.
+//! restauré, rien demandé, rien envoyé. Les gestes de l'automatisation (`automatisation`)
+//! reprennent les positions 3 à 10 (`preparer_le_geste`), puis la garde d'une unité avant chaque
+//! appel qui agit.
 
+use crate::domaine::automatisation::Automatisation;
+use crate::domaine::automatisation::Demande;
+use crate::domaine::automatisation::automatiser;
 use crate::domaine::bureau::Bureau;
 use crate::domaine::bureau::Duree;
 use crate::domaine::bureau::ElementLu;
@@ -25,12 +30,14 @@ use crate::domaine::bureau::EtatSession;
 use crate::domaine::bureau::EtatVerrou;
 use crate::domaine::bureau::Evenement;
 use crate::domaine::bureau::FocusLu;
+use crate::domaine::bureau::GesteUia;
 use crate::domaine::bureau::Moment;
 use crate::domaine::bureau::WTS_ACTIF;
 use crate::domaine::bureau::WTS_VERROUILLE;
 use crate::domaine::capture::capturer;
 use crate::domaine::cli::Cible;
 use crate::domaine::cli::Commande;
+use crate::domaine::cli::Selecteur;
 use crate::domaine::cli::Source;
 use crate::domaine::cli::analyser;
 use crate::domaine::element::DOCUMENT;
@@ -122,7 +129,7 @@ const BUREAU_PAR_DEFAUT: &str = "Default";
 const JOURNAL_INACCESSIBLE: &str = "journal inaccessible : ouvert dans une autre application ?";
 const TEXTE_REFUSE_PAR_KEEPASSXC: &str =
     "KeePassXC : un texte qui porte une tabulation ou un saut de ligne est refusé";
-const CHANGE: &str = "le premier plan a changé : ";
+pub(crate) const CHANGE: &str = "le premier plan a changé : ";
 const FOCUS_ILLISIBLE: &str = "KeePassXC : focus illisible ; ";
 const FOCUS_MOT_DE_PASSE: &str = "KeePassXC : focus dans un champ de mot de passe ; ";
 const DEPLACEMENT_SEUL: &str =
@@ -152,13 +159,15 @@ enum Travail {
     Lecture(Lecture),
     /// `capture` : la fenêtre visée et le fichier du PNG, sans verrou ni activation.
     Capture { cible: Cible, sortie: PathBuf },
+    /// `focaliser`, `invoquer`, `choisir` ou `defiler` : un geste de l'automatisation.
+    Automatisation(Automatisation),
     /// Une sous-commande que clap accepte et que la tranche ne livre pas, par son nom : une
     /// commande valide, qui exige le journal avant de sortir en 64 (ADR-0006, « L'analyse »).
     PasEncoreLivree(&'static str),
 }
 
 /// Ce que frappe un geste.
-enum Frappe {
+pub(crate) enum Frappe {
     /// `touche` : les combinaisons, dans l'ordre, et le nombre de fois que leur suite se frappe.
     Touches {
         combinaisons: Vec<Combinaison>,
@@ -208,6 +217,18 @@ impl Suivi {
     fn demander(&mut self, b: &mut dyn Bureau, f: IdFenetre) {
         self.agi = true;
         b.demander_premier_plan(f);
+    }
+
+    /// Compte le geste, puis agit : l'appel qui agit compte dès avant de partir, même s'il échoue
+    /// ou dépasse son délai après avoir agi (ADR-0005, « Le journal », « Après un geste »).
+    pub(crate) fn agir(
+        &mut self,
+        b: &mut dyn Bureau,
+        i: usize,
+        g: GesteUia,
+    ) -> Result<(), ErreurUia> {
+        self.agi = true;
+        b.agir(i, g)
     }
 
     /// Envoie `lot` d'un seul tenant (`SendInput`), et rend le nombre d'événements que Windows en a
@@ -361,7 +382,8 @@ pub fn executer(args: &[OsString], b: &mut dyn Bureau) -> Issue {
 
 /// Le corps d'`executer`, hors du journal final : l'analyse, puis le journal, qu'exige toute
 /// commande valide, puis son travail : `fenetres`, un geste, une lecture (`lectures::lire`), une
-/// capture (`capture::capturer`), ou le 64 d'une sous-commande pas encore livrée.
+/// capture (`capture::capturer`), un geste de l'automatisation (`automatisation::automatiser`), ou
+/// le 64 d'une sous-commande pas encore livrée.
 fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
     // 1. L'analyse (ADR-0006, « L'analyse ») : clap, les touches de `touche`, le texte de
     // `taper`. Rien n'y lit une fenêtre, et son refus garde son code, que le journal s'ouvre ou
@@ -381,6 +403,7 @@ fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
         Travail::Geste { cible, frappe } => geste(&cible, frappe.as_ref(), s, b),
         Travail::Lecture(l) => lire(&l, s, b),
         Travail::Capture { cible, sortie } => capturer(&cible, &sortie, s, b),
+        Travail::Automatisation(a) => automatiser(&a, s, b),
         // Une sous-commande pas encore livrée : 64, le journal ouvert, qui reçoit sa ligne.
         Travail::PasEncoreLivree(nom) => Err(Arret::Usage(format!("pas encore livrée : {nom}"))),
     };
@@ -390,9 +413,10 @@ fn derouler(args: &[OsString], s: &mut Suivi, b: &mut dyn Bureau) -> Issue {
 /// L'analyse : la commande de clap, puis les combinaisons de `touche`, les interdites de tous les
 /// arguments jugées avant aucun nom, puis le texte de `taper`, lu, décodé et jugé quelle que soit
 /// sa source ; pour `focus`, `--rang` refusé, puis, pour `focus` et `trouver`, le sélecteur sans
-/// exiger d'option, pour `valeur`, en l'exigeant. L'aide et la version rendent leur texte, ligne à
-/// ligne, au code 0. Une sous-commande que la tranche ne livre pas est une commande valide : elle
-/// rend son travail à part, que `derouler` juge après le journal.
+/// exiger d'option, pour `valeur` et les gestes de l'automatisation, en l'exigeant. L'aide et la
+/// version rendent leur texte, ligne à ligne, au code 0. Une sous-commande que la tranche ne livre
+/// pas est une commande valide : elle rend son travail à part, que `derouler` juge après le
+/// journal.
 fn analyser_le_travail(
     args: &[OsString],
     s: &mut Suivi,
@@ -499,8 +523,32 @@ fn analyser_le_travail(
         }
         Commande::Defilables(cible) => Ok(Travail::Lecture(Lecture::Defilables(cible))),
         Commande::Capture { cible, sortie } => Ok(Travail::Capture { cible, sortie }),
+        Commande::Focaliser { cible, selecteur } => {
+            automatisation(cible, selecteur, Demande::Focaliser)
+        }
+        Commande::Invoquer { cible, selecteur } => {
+            automatisation(cible, selecteur, Demande::Invoquer)
+        }
+        Commande::Choisir { cible, selecteur } => {
+            automatisation(cible, selecteur, Demande::Choisir)
+        }
+        Commande::Defiler {
+            cible,
+            selecteur,
+            a,
+        } => automatisation(cible, selecteur, Demande::Defiler(a)),
         autre => Ok(Travail::PasEncoreLivree(autre.nom())),
     }
+}
+
+/// Le travail d'un geste de l'automatisation, son sélecteur jugé en exigeant une option.
+fn automatisation(cible: Cible, selecteur: Selecteur, demande: Demande) -> Result<Travail, Issue> {
+    analyser_le_selecteur(&selecteur, true).map_err(Issue::arret)?;
+    Ok(Travail::Automatisation(Automatisation {
+        cible,
+        selecteur,
+        demande,
+    }))
 }
 
 /// Le texte de `taper` : `--texte` jugé (`admettre`) ; un fichier ou l'entrée standard, lus
@@ -549,13 +597,30 @@ fn lister_les_fenetres(b: &mut dyn Bureau) -> Result<Issue, Arret> {
     ))
 }
 
-/// Un geste, de la fenêtre retenue au dernier envoi.
-fn geste(
+/// Ce que rendent les positions 3 à 10 de l'ordre des gardes, communes à tout geste qui vise une
+/// fenêtre : la retenue, W relue après l'activation et l'instantané lu avec elle, le premier plan
+/// accepté que l'activation rend, les PID dont le niveau est jugé (P), et si la règle de KeePassXC
+/// s'applique, à la retenue ou au rejugement.
+pub(crate) struct Prepare {
+    pub r: Retenue,
+    pub w: FenetreLue,
+    pub tous: Vec<Processus>,
+    pub pp: PremierPlan,
+    pub juges: BTreeSet<u32>,
+    pub keepassxc: bool,
+}
+
+/// Les positions 3 à 10 de l'ordre des gardes, communes à tout geste qui vise une fenêtre : la
+/// fenêtre retenue et la liste de refus, puis, si la règle de KeePassXC s'applique, le texte de
+/// `frappe` ; le verrou ; le poste verrouillé ; le niveau de P ; les touches enfoncées ; Verr. Maj,
+/// pour `taper --comme-au-clavier` ; l'activation ; le refus et la règle de KeePassXC rejugés sur W
+/// relue. Le journal nomme le processus de W.
+pub(crate) fn preparer_le_geste(
     cible: &Cible,
     frappe: Option<&Frappe>,
     s: &mut Suivi,
     b: &mut dyn Bureau,
-) -> Result<Issue, Arret> {
+) -> Result<Prepare, Arret> {
     // 3. La fenêtre retenue, la liste de refus comprise, puis la règle de KeePassXC.
     let (fenetres, tous) = lire_fenetres_et_processus(b)?;
     let r = retenir(cible, &fenetres, &tous)?;
@@ -595,10 +660,37 @@ fn geste(
     let pp = activer(&r, s, b)?;
     // 10. Le refus et la règle de KeePassXC, rejugés sur W relue : une restauration montre des
     // enfants qu'une fenêtre réduite cachait. `activer` s'arrête là, avec la ligne de W : rien ne
-    // se frappe après lui.
+    // se frappe après lui ; un geste de l'automatisation poursuit par la réponse de W.
     let (w, tous) = rejuger(cible, &r, b)?;
     keepassxc = keepassxc || keepassxc_dans(&w, &tous);
     refuser_le_texte(keepassxc, frappe)?;
+    Ok(Prepare {
+        r,
+        w,
+        tous,
+        pp,
+        juges,
+        keepassxc,
+    })
+}
+
+/// Un geste du clavier, de la fenêtre retenue au dernier envoi : les positions 3 à 10
+/// (`preparer_le_geste`), puis, pour `touche` et `taper`, les suivantes ; `activer` s'arrête à 10,
+/// avec la ligne de W.
+fn geste(
+    cible: &Cible,
+    frappe: Option<&Frappe>,
+    s: &mut Suivi,
+    b: &mut dyn Bureau,
+) -> Result<Issue, Arret> {
+    let Prepare {
+        r,
+        w,
+        tous,
+        pp,
+        juges,
+        keepassxc,
+    } = preparer_le_geste(cible, frappe, s, b)?;
     let Some(frappe) = frappe else {
         return Ok(Issue::fait(vec![formater(&ligne_de(
             &w,

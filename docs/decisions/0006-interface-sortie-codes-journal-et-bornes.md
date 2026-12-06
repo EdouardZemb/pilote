@@ -4,6 +4,7 @@
 - **Contexte amont** : [ADR-0004](0004-interface-sortie-codes-et-selecteur.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 7, 8, 11 et 12, et ce que la décision 5 dit des candidates ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 4, 6 et 7, et, pour la frappe par la disposition du clavier, 2 et 9
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — un changement amende cet ADR en place ; une valeur entre guillemets dès qu'elle porte un caractère blanc d'Unicode resté tel quel après l'échappement ; le sélecteur : des candidats sans W ni éléments écartés, des textes comparés après NFC et les espaces insécables, `--type` sans égard à la casse, le type inconnu et le sélecteur vide en 64, `--rang` à partir de 1, `--contient` et `--dans` non vides ; `--x` et `--y` négatifs, en pixels physiques depuis la zone cliente, et `--crans` positif vers le haut
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — avec `--comme-au-clavier`, Verr. Maj illisible refusée en 1 ; les sorties des lectures, la ligne d'un élément et ses clés dans leur ordre ; l'échéance unique de l'attente et le document de la page ; les codes et les messages des lectures ; « pas encore livrée » réservé aux sous-commandes de la tranche 3 ; la ligne `[Capture]` et ses clés, les codes et les messages de la capture ; les quatre messages de la règle du champ de KeePassXC à la place de son refus entier, et son focus illisible au 1
+- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'algorithme de `choisir`, `defiler` vertical et le délai dépassé pendant le geste ; les codes et les messages des gestes de l'automatisation
 
 ## Contexte
 
@@ -109,9 +110,9 @@ l'image rognée, sans la clé si elle ne se lit pas
 | Code | Sens |
 |---|---|
 | 0 | fait |
-| 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; point de clic ou de molette hors de la fenêtre retenue ; les refus de KeePassXC pour `taper` et `touche`, son focus illisible compris ; `valeur` sur un champ de mot de passe ; fenêtre réduite ou de KeePassXC pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée ou illisible |
+| 1 | refus : fenêtre refusée, à la retenue comme après l'activation ; fenêtre pas au premier plan, ou que Windows refuse d'y mettre ; le premier plan changé avant un appel de l'automatisation qui agit ; pendant la frappe, un envoi que Windows n'insère pas du tout quand le premier plan a changé ; poste verrouillé ; touche interdite ; fenêtre plus élevée, ou niveau d'intégrité illisible ; touche de modification enfoncée ; journal inaccessible ; focus hors de la fenêtre visée ; point de clic ou de molette hors de la fenêtre retenue ; les refus de KeePassXC pour `taper` et `touche`, son focus illisible compris ; `valeur` sur un champ de mot de passe ; fenêtre réduite ou de KeePassXC pour une capture ; exécutable refusé pour `lancer` ; dossier encore utilisé, ou dont le chemin n'est plus `%TEMP%\pl-<n>`, pour `nettoyer` ; un autre geste en cours après 5 s d'attente ; par la disposition du clavier, un caractère absent du clavier ou une touche morte ; avec `--comme-au-clavier`, Verr. Maj allumée ou illisible |
 | 2 | introuvable : fenêtre ou élément, ou plusieurs candidats sans `--titre`, `--pid` ou `--rang`, ou aucun au rang ; la fenêtre retenue disparue après l'activation ; l'élément focalisé qui ne répond pas au sélecteur de `focus` ; aucun élément pour `arbre --dans` ; la valeur qui diffère de `--egale`, avec ou sans `--attendre` ; l'élément disparu ; avec `--attendre`, rien de trouvé dans le délai |
-| 3 | le geste a échoué : l'élément n'offre pas le geste demandé (le motif Value pour `valeur`), l'élément inactif ou qui refuse le geste, la fenêtre qui ne répond pas, une capture vide ou toute noire, `pilote` qui n'est pas sensible au DPI pour une capture, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
+| 3 | le geste a échoué : l'élément n'offre pas le geste demandé (le motif Invoke pour `invoquer`, Scroll pour `defiler`, Value pour `valeur`, ni Toggle ni SelectionItem pour `choisir`), l'élément inactif ou qui refuse le geste, l'état de `choisir` qui ne change pas en 2 s, l'élément qui n'est pas coché après deux bascules, l'élément qui ne défile pas verticalement, un délai de l'automatisation dépassé pendant le geste, qui a pu agir, la fenêtre qui ne répond pas, une capture vide ou toute noire, `pilote` qui n'est pas sensible au DPI pour une capture, un envoi de la frappe que Windows n'insère qu'en partie, ou pas du tout quand le premier plan est encore accepté, ou un envoi de l'activation qu'il n'insère qu'en partie, chaque insertion partielle après le relâchement tenté, une erreur du système que rien ne prévoit, un délai de l'automatisation dépassé, une ligne du journal perdue après un geste, une panique rattrapée ; le message, « échec du système : … », dit lequel |
 | 64 | usage : une option inconnue, manquante ou mal formée, une valeur hors de ses bornes, une touche inconnue, un texte illisible, vide, trop long ou qui porte un caractère de contrôle, un fichier ou une entrée standard illisibles, un type inconnu, un sélecteur vide, `--rang` pour `focus`, un fichier non écrit pour `capture`, une sous-commande pas encore livrée |
 
 Une erreur d'usage que l'analyse des arguments rendrait en 2 sort en 64. Chaque refus dit sa raison,
@@ -160,6 +161,13 @@ Les messages que les tests vérifient, mot pour mot :
 | 3 | `échec du système : l'élément est inactif` |
 | 3 | `échec du système : l'élément refuse le geste` |
 | 3 | `échec du système : l'élément n'offre pas le motif Value` |
+| 3 | `échec du système : l'élément n'offre pas le motif Invoke` |
+| 3 | `échec du système : l'élément n'offre pas le motif Scroll` |
+| 3 | `échec du système : l'élément n'offre ni Toggle ni SelectionItem` |
+| 3 | `échec du système : l'état n'a pas changé en 2 s` |
+| 3 | `échec du système : l'élément n'est pas coché après deux bascules` |
+| 3 | `échec du système : l'élément ne défile pas verticalement` |
+| 3 | `échec du système : délai de l'automatisation dépassé pendant le geste ; il a pu agir : relire avant de rejouer` |
 | 1 | `capture refusée : fenêtre de KeePassXC` |
 | 1 | `capture refusée : fenêtre réduite` |
 | 3 | `échec du système : pilote n'est pas sensible au DPI` |
@@ -217,8 +225,8 @@ Les messages que les tests vérifient, mot pour mot :
   et `annonces` ; les lectures `focus`, `arbre`, `trouver`, `valeur` et `defilables` sont livrées, et
   `capture` aussi.
 - Pour `focus` et `trouver`, le sélecteur se juge à l'analyse (le type inconnu, en 64), et `focus`
-  refuse `--rang` d'abord (64) ; pour `valeur`, le sélecteur vide sort aussi en 64 (« Le
-  sélecteur »).
+  refuse `--rang` d'abord (64) ; pour `valeur`, `focaliser`, `invoquer`, `choisir` et `defiler`,
+  le sélecteur vide sort aussi en 64 (« Le sélecteur »).
 
 ### Le journal, vu de la session
 
@@ -317,13 +325,30 @@ deux appels.
 
 ### Les gestes de l'automatisation
 
-`invoquer` n'emploie que le motif Invoke. `choisir` bascule une fois (Toggle), sonde l'état (100 ms,
-au plus 2 s), et ne bascule une seconde fois que si l'état a changé sans être coché, au plus deux
-bascules, sinon 3 ; il choisit (SelectionItem), puis sonde de même ; il ne fait rien d'un élément
-déjà coché ou choisi. `valeur` lit le motif Value et refuse un champ de mot de passe (1). Un élément
-qui n'offre pas le motif fait sortir en 3. `arbre` montre tous les éléments de la vue de contrôle
-qui ne sont pas écartés ; `--max` compte des lignes, et un arbre coupé le dit sur la sortie
-d'erreur.
+`focaliser` donne le focus à l'élément (`SetFocus`), quel que soit son type. `invoquer` n'emploie
+que le motif Invoke. `defiler --a <n>` place le défilement vertical à `n` pour cent, sans toucher
+à l'horizontal (`SetScrollPercent`, l'horizontal à `UIA_ScrollPatternNoScroll`) ; un élément qui
+ne défile qu'à l'horizontale sort en 3, « l'élément ne défile pas verticalement ». Aucun geste
+n'écrit sur la sortie standard : il sort en 0, sans ligne.
+
+`choisir`, sur l'état lu dans l'arbre :
+
+- Toggle d'abord, s'il est offert : rien si l'élément est coché ; sinon une bascule, puis l'état
+  relu tout de suite et toutes les 100 ms, 2 s au plus, jusqu'à ce qu'il change (sinon 3, « l'état
+  n'a pas changé en 2 s ») ; coché, 0 ; sinon (indéterminé, ou décoché depuis l'indéterminé) une
+  seconde bascule, la même sonde, puis 3 s'il n'est pas coché, « l'élément n'est pas coché après
+  deux bascules ». `choisir` ne décoche jamais.
+- Sinon SelectionItem : rien si l'élément est choisi ; sinon `Select`, puis la même sonde.
+- Sinon 3, « l'élément n'offre ni Toggle ni SelectionItem ».
+
+Les sondes ne font que lire : un élément qui disparaît pendant elles sort aussitôt en 2, sans
+attendre leur fin. Un délai de l'automatisation dépassé que rend l'appel qui agit, et non une
+lecture, sort en 3, « échec du système : délai de l'automatisation dépassé pendant le geste ; il a
+pu agir : relire avant de rejouer » : la session relit l'état avant de rejouer le geste.
+
+`valeur` lit le motif Value et refuse un champ de mot de passe (1). Un élément qui n'offre pas le
+motif fait sortir en 3. `arbre` montre tous les éléments de la vue de contrôle qui ne sont pas
+écartés ; `--max` compte des lignes, et un arbre coupé le dit sur la sortie d'erreur.
 
 ### Les bornes
 
@@ -467,6 +492,16 @@ exécution.
   messages »).
 - « Pas encore livrée » ne vaudra plus, au terme de la tranche, que pour `taille`, `lancer`,
   `fermer`, `nettoyer` et `annonces` (« L'analyse »).
+- L'algorithme de `choisir` se précise : l'état lu dans l'arbre décide de ne rien faire, la sonde
+  le relit tout de suite puis toutes les 100 ms, et la seconde bascule ne part que d'un état
+  changé sans être coché ; `defiler` ne place que le défilement vertical, et un élément qui ne
+  défile qu'à l'horizontale sort en 3 ; un délai dépassé pendant l'appel qui agit sort en 3 en
+  disant qu'il a pu agir (« Les gestes de l'automatisation »).
+- Les codes et les messages des gestes de l'automatisation : au 1, le premier plan changé avant un
+  appel qui agit, dans la forme des gestes du clavier, une unité y étant un appel qui agit ; au 3,
+  le motif Invoke ou Scroll absent, ni Toggle ni SelectionItem, l'état inchangé en 2 s, l'élément
+  pas coché après deux bascules, qui ne défile pas verticalement, et le délai dépassé pendant le
+  geste (« Les codes de sortie », « Les messages »).
 
 ## Conséquences
 
@@ -571,6 +606,23 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `capture_noire_sort_en_3` et `capture_dans_un_dossier_absent_sort_en_64` : la ligne `[Capture]`,
   son chemin échappé, ses clés dans leur ordre, sans `zone-cliente` quand elle ne se lit pas, et
   chaque message de la capture, mot pour mot, à son code.
+- **Les gestes de l'automatisation** (« Les gestes de l'automatisation ») :
+  `src/domaine/automatisation.rs`, `focaliser`, `defiler`,
+  `choisir_attend_l_etat_avant_de_rebasculer`, `choisir_rebascule_un_etat_indetermine`, `choisir_sort_en_3_si_l_etat_ne_change_pas`,
+  `choisir_sort_en_3_apres_deux_bascules`, `choisir_ne_decoche_jamais`,
+  `choisir_choisit_un_bouton_radio`, `choisir_sonde_un_element_disparu` et
+  `delai_pendant_le_geste_dit_qu_il_a_pu_agir` : chaque geste sort en 0 sans ligne ; la sonde relit
+  l'état tout de suite puis toutes les 100 ms, 2 s au plus, et rebascule un état indéterminé une
+  fois ; un élément déjà coché ou choisi ne reçoit rien ; un élément disparu pendant la sonde sort
+  en 2 sans attendre ; `defiler` vise le seul vertical.
+- **Les codes et les messages des gestes de l'automatisation** (« Les codes de sortie », « Les
+  messages ») : `src/domaine/automatisation.rs`, `premier_plan_perdu_avant_le_geste`,
+  `seconde_bascule_rejuge_le_premier_plan`, `invoquer_un_element_sans_le_geste_sort_en_3`,
+  `choisir_sans_motif_sort_en_3`, `defiler`, `choisir_sort_en_3_si_l_etat_ne_change_pas`,
+  `choisir_sort_en_3_apres_deux_bascules`, `delai_pendant_le_geste_dit_qu_il_a_pu_agir`,
+  `element_disparu_sort_en_2`, `invoquer_un_element_inactif_sort_en_3` et
+  `gestes_exigent_un_selecteur` : chaque message, mot pour mot, à son code, le refus du premier
+  plan avec le compte des appels partis et prévus.
 - **Les messages de KeePassXC** (« Les codes de sortie », « Les messages ») :
   `src/domaine/gestes.rs`, `keepassxc_refuse_un_texte_qui_porte_une_tabulation`,
   `keepassxc_refuse_taper_dans_un_champ_de_mot_de_passe`,
