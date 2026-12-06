@@ -86,9 +86,9 @@ pub fn capturer(f: IdFenetre) -> Result<Image, ErreurSysteme> {
     unsafe { GetWindowRect(fenetre, &raw mut rectangle) }
         .map_err(|e| ErreurSysteme(format!("GetWindowRect : {e}")))?;
     let lue = rect_de(rectangle);
-    // La taille de la section, celle de l'image rendue et le nombre d'octets copiés viennent des
-    // deux mêmes entiers, `largeur` et `hauteur`, de 0 à `i32::MAX` : la copie ne lit jamais plus
-    // que ce que la section porte.
+    // La taille de la section et le nombre d'octets copiés viennent des deux mêmes entiers,
+    // `largeur` et `hauteur`, de 0 à `i32::MAX`, égaux à la taille lue que l'image rendue porte :
+    // la copie ne lit jamais plus que ce que la section porte.
     let trop_grande = || ErreurSysteme("capture : image trop grande".into());
     let largeur = i32::try_from(lue.largeur).map_err(|_| trop_grande())?;
     let hauteur = i32::try_from(lue.hauteur).map_err(|_| trop_grande())?;
