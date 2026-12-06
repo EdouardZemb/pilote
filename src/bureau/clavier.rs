@@ -1,6 +1,6 @@
 //! Le clavier : l'envoi d'un lot (`SendInput`), touches et souris mêlées, la disposition du fil
 //! focalisé (ADR-0006, « Les touches et les textes à taper »), relue à chaque appel, les touches de
-//! modification enfoncées et Verr. Maj.
+//! modification enfoncées, Verr. Maj, lue sur un fil neuf, et les boutons inversés de la souris.
 
 use super::hwnd_de;
 use super::id_non_nul;
@@ -8,6 +8,7 @@ use crate::domaine::bureau::Evenement;
 use crate::domaine::bureau::Produit;
 use crate::domaine::fenetre::fil_focalise;
 use crate::domaine::touches::vk;
+use std::thread;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
@@ -46,7 +47,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VkKeyScanExW;
 use windows::Win32::UI::WindowsAndMessaging::GUITHREADINFO;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetGUIThreadInfo;
+use windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+use windows::Win32::UI::WindowsAndMessaging::SM_SWAPBUTTON;
 
 /// `ToUnicodeEx` laisse l'état du clavier intact (Windows 10, version 1607 et après) : une touche
 /// morte sondée ne s'accroche pas au caractère que l'utilisateur tapera ensuite.
@@ -263,11 +266,23 @@ pub fn touches_enfoncees() -> Vec<u8> {
         .collect()
 }
 
-/// Verr. Maj allumée (`GetKeyState`, le bit bas). Provisoire : la lecture se fait sur le fil de
-/// `pilote` et rend toujours `Some` ; la Tâche 11 de la tranche 2 la passe sur un fil neuf, et rend
-/// `None` quand l'état ne se lit pas.
+/// Verr. Maj allumée (`GetKeyState`, le bit bas), lue sur un fil neuf : la file d'entrée d'un fil
+/// naît avec l'état du clavier de ce moment, et celle d'un fil déjà vivant ne le suit qu'en lisant
+/// ses messages, ce que le fil de `pilote` ne fait pas. `None` si le fil ne naît pas ou panique,
+/// sans que la panique traverse `join` : l'état ne s'est pas lu, et le domaine refuse.
 pub fn verr_maj() -> Option<bool> {
-    // SAFETY: lecture de l'état d'une touche.
-    let etat = unsafe { GetKeyState(i32::from(VK_CAPITAL.0)) };
-    Some(etat & 1 != 0)
+    thread::Builder::new()
+        .name("verr-maj".into())
+        // SAFETY: lecture de l'état d'une touche.
+        .spawn(|| unsafe { GetKeyState(i32::from(VK_CAPITAL.0)) } & 1 != 0)
+        .ok()?
+        .join()
+        .ok()
+}
+
+/// Vrai si le réglage de la souris inverse ses boutons (`GetSystemMetrics`, `SM_SWAPBUTTON`).
+pub fn boutons_inverses() -> bool {
+    // SAFETY: lecture d'une mesure du système, qui ne prend qu'un indice.
+    let inverses = unsafe { GetSystemMetrics(SM_SWAPBUTTON) };
+    inverses != 0
 }

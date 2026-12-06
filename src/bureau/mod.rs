@@ -1,10 +1,13 @@
 //! La couche Windows : `BureauWindows`, qui lit et agit pour le domaine sans rien décider, puis lui
 //! rend des valeurs simples (ADR-0003). Les essais de bout en bout du runner Windows l'éprouvent.
 //!
-//! Aucune méthode ne panique : une lecture ratée devient une `ErreurSysteme`, `None`, ou la valeur
-//! qui ne laisse rien passer (une disposition illisible ne produit aucun caractère). Toute ressource
-//! de Windows ouverte ici se referme sur tous les chemins, par `Poignee` et par `Verrou`.
+//! Aucune méthode ne panique : une lecture ratée devient une `ErreurSysteme`, une `ErreurUia`,
+//! `None`, ou la valeur qui ne laisse rien passer (une disposition illisible ne produit aucun
+//! caractère). Toute ressource de Windows prise ici se rend sur tous les chemins : un handle par
+//! `Poignee`, le verrou par `Verrou`, le contexte de périphérique et la section DIB d'une capture
+//! par `capture::Dessin`, et chaque interface de COM par la crate `windows`, à sa sortie de portée.
 
+mod capture;
 mod clavier;
 mod fenetres;
 mod gardes;
@@ -213,45 +216,35 @@ impl Bureau for BureauWindows {
         fenetres::repond(f, delai)
     }
 
-    // Les sept méthodes qui suivent sont provisoires : chacune rend l'échec, sans rien lire ni
-    // faire.
-
-    fn capturer(&mut self, _f: IdFenetre) -> Result<Image, ErreurSysteme> {
-        Err(ErreurSysteme(PAS_ENCORE_REALISE.into()))
+    fn capturer(&mut self, f: IdFenetre) -> Result<Image, ErreurSysteme> {
+        capture::capturer(f)
     }
 
-    fn ecrire_fichier(&mut self, _chemin: &Path, _octets: &[u8]) -> Result<(), ErreurSysteme> {
-        Err(ErreurSysteme(PAS_ENCORE_REALISE.into()))
+    fn ecrire_fichier(&mut self, chemin: &Path, octets: &[u8]) -> Result<(), ErreurSysteme> {
+        std::fs::write(chemin, octets)
+            .map_err(|e| ErreurSysteme(format!("écriture du fichier : {e}")))
     }
 
-    fn zone_cliente(&mut self, _f: IdFenetre) -> Option<Rect> {
-        None
+    fn zone_cliente(&mut self, f: IdFenetre) -> Option<Rect> {
+        fenetres::zone_cliente(f)
     }
 
-    fn fenetre_sous(&mut self, _p: Point) -> Option<PremierPlan> {
-        None
+    fn fenetre_sous(&mut self, p: Point) -> Option<PremierPlan> {
+        fenetres::fenetre_sous(p)
     }
 
     fn bureau_virtuel(&mut self) -> Rect {
-        Rect {
-            x: 0,
-            y: 0,
-            largeur: 0,
-            hauteur: 0,
-        }
+        fenetres::bureau_virtuel()
     }
 
     fn boutons_inverses(&mut self) -> bool {
-        false
+        clavier::boutons_inverses()
     }
 
     fn sensible_au_dpi(&mut self) -> bool {
-        false
+        fenetres::sensible_au_dpi()
     }
 }
-
-/// Le texte des réalisations provisoires de la couche.
-const PAS_ENCORE_REALISE: &str = "pas encore réalisé";
 
 /// Les octets de `source`, jusqu'à sa fin ou jusqu'à `max` octets, au premier des deux : rien de
 /// plus ne se lit, ni ne se garde en mémoire.

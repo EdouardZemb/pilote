@@ -4,7 +4,7 @@
 - **Contexte amont** : [ADR-0002](0002-garde-fous-dans-le-code.md), qu'il remplace ; le plan maître du lot 1, `.claude/plans/lot1-l-outil-et-l-essai-de-pupitre.md`, décisions 5, 6 et 9 ; le plan de sa tranche 1, `.claude/plans/lot1-tranche1-le-socle-le-clavier-et-l-application-d-essai.md`, décisions 1, 3, 5, 8, 10, 11 et 13
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
-- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point
+- **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point ; Verr. Maj lue sur un fil neuf
 
 ## Contexte
 
@@ -593,9 +593,9 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
 - Pour `taper --comme-au-clavier`, une Verr. Maj dont l'état ne se lit pas refuse comme une Verr.
   Maj allumée (1, « Verr. Maj illisible ») : le trait `Bureau` rend l'état illisible au domaine
   (`None`), qui choisit le sens sûr, au lieu que la couche le lise éteinte (« Les gestes et l'ordre
-  des gardes », position 8). La couche Windows lit encore Verr. Maj sur le fil de `pilote`, une
-  lecture qui rend toujours un état ; la lecture sur un fil neuf, qui peut ne pas se faire, vient
-  avec la couche de l'automatisation, dans la même tranche.
+  des gardes », position 8). La couche Windows lit Verr. Maj sur un fil neuf (`GetKeyState`) : la
+  file d'entrée d'un fil déjà vivant ne suit l'état du clavier qu'en lisant ses messages, ce que le
+  fil de `pilote` ne fait pas ; un fil qui ne naît pas, ou qui panique, rend l'état illisible.
 - Les lectures ont leur ordre : la fenêtre retenue, la réponse de W en 2 000 ms au plus, puis
   l'ouverture de l'automatisation, avec ses délais de 2 000 ms (connexion) et de 5 000 ms
   (transaction), avant toute lecture de l'arbre ; `focus` juge le premier plan accepté avant toute
