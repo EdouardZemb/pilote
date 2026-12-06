@@ -209,9 +209,9 @@ le domaine et testé.
 
 Les gestes activent la fenêtre d'eux-mêmes, puis vérifient le premier plan avant chaque unité :
 chaque combinaison, chaque caractère, chaque appel de l'automatisation qui agit, et, aux tranches
-suivantes, chaque clic et chaque cran. Une fenêtre qui vole le premier plan arrête la frappe (1,
-« le premier plan a changé : <k> unités sur <n> sont parties »). Cette garde a une limite, inhérente à Win32 :
-entre le dernier contrôle du premier plan et le moment où Windows traite l'envoi, une unité peut
+suivantes, chaque clic et chaque cran. Une fenêtre qui vole le premier plan arrête le geste (1,
+« le premier plan a changé : <k> unités sur <n> sont parties »). Cette garde a une limite,
+inhérente à Win32 : entre le dernier contrôle du premier plan et le moment où Windows traite l'envoi, une unité peut
 encore partir vers une fenêtre qui vient de voler le premier plan. C'est la fenêtre résiduelle
 d'une unité : aucun contrôle fait avant l'envoi ne la ferme, et la garde arrête l'unité suivante.
 
@@ -248,7 +248,8 @@ Pour `activer`, `touche` et `taper`, dans cet ordre, une position un test :
 
 Pour `focaliser`, `invoquer`, `choisir` et `defiler`, dans cet ordre, les positions 1 à 10 des
 gestes du clavier, l'analyse exigeant une option du sélecteur (64, « sélecteur vide : … »), sans
-texte ni Verr. Maj à juger (la règle du champ de KeePassXC ne vaut que pour la frappe), puis :
+texte ni Verr. Maj à juger (la règle du champ de KeePassXC ne vaut que pour la frappe), puis ces
+positions, qui remplacent les positions 11 à 13 du clavier :
 
 11. la réponse de W (3), puis l'ouverture de l'automatisation (3) ;
 12. l'arbre de W, borné comme celui d'une lecture et sondé s'il est vide, 2 s au plus (3, ou 2
@@ -735,13 +736,15 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
 - **L'ordre des gestes de l'automatisation** (« Les gestes et l'ordre des gardes ») :
   `src/domaine/automatisation.rs`, `invoquer_agit_apres_le_premier_plan`,
   `gestes_exigent_un_selecteur`, `geste_de_l_automatisation_prend_le_verrou`,
-  `geste_d_un_hote_qui_ne_repond_pas_sort_en_3`, `ambiguite_avant_tout_geste`,
+  `geste_d_un_hote_qui_ne_repond_pas_sort_en_3`, `geste_sonde_un_arbre_vide`,
+  `ambiguite_avant_tout_geste`,
   `invoquer_ignore_un_element_d_une_fenetre_possedee_d_un_autre_processus`,
   `invoquer_un_element_sans_le_geste_sort_en_3`, `choisir_sans_motif_sort_en_3` et `defiler` : le
   sélecteur vide ou le type inconnu sortent en 64 sans lire aucune fenêtre ; le verrou, le poste, le
   niveau et les touches précèdent la réponse de W, l'ouverture et l'arbre ; un hôte qui ne répond
-  pas sort en 3 sans rien ouvrir ; l'ambiguïté, l'élément d'une fenêtre possédée écartée et le
-  motif absent arrêtent avant tout appel qui agit.
+  pas sort en 3 sans rien ouvrir ; l'arbre vide se sonde 2 s au plus ; l'ambiguïté, l'élément
+  d'une fenêtre possédée écartée et le motif absent arrêtent avant tout appel qui agit ; le niveau
+  de P ne se relit pas.
 - **La garde avant chaque appel qui agit, pas avant les sondes** (« Les gestes et l'ordre des
   gardes », « Le premier plan accepté ») : `src/domaine/automatisation.rs`,
   `premier_plan_juste_avant_chaque_agir`, `premier_plan_perdu_avant_le_geste`,

@@ -608,11 +608,12 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   chaque message de la capture, mot pour mot, à son code.
 - **Les gestes de l'automatisation** (« Les gestes de l'automatisation ») :
   `src/domaine/automatisation.rs`, `focaliser`, `defiler`,
-  `choisir_attend_l_etat_avant_de_rebasculer`, `choisir_rebascule_un_etat_indetermine`, `choisir_sort_en_3_si_l_etat_ne_change_pas`,
-  `choisir_sort_en_3_apres_deux_bascules`, `choisir_ne_decoche_jamais`,
-  `choisir_choisit_un_bouton_radio`, `choisir_sonde_un_element_disparu` et
-  `delai_pendant_le_geste_dit_qu_il_a_pu_agir` : chaque geste sort en 0 sans ligne ; la sonde relit
-  l'état tout de suite puis toutes les 100 ms, 2 s au plus, et rebascule un état indéterminé une
+  `choisir_attend_l_etat_avant_de_rebasculer`, `choisir_rebascule_un_etat_indetermine`,
+  `choisir_sort_en_3_si_l_etat_ne_change_pas`, `choisir_sort_en_3_apres_deux_bascules`,
+  `choisir_ne_decoche_jamais`, `choisir_choisit_un_bouton_radio`,
+  `choisir_sonde_un_element_disparu` et `delai_pendant_le_geste_dit_qu_il_a_pu_agir` : chaque geste
+  sort en 0 sans ligne ; la sonde relit l'état tout de suite puis toutes les 100 ms, 2 s au plus,
+  après chaque bascule ; un état indéterminé, avant ou après la première bascule, se rebascule une
   fois ; un élément déjà coché ou choisi ne reçoit rien ; un élément disparu pendant la sonde sort
   en 2 sans attendre ; `defiler` vise le seul vertical.
 - **Les codes et les messages des gestes de l'automatisation** (« Les codes de sortie », « Les

@@ -175,6 +175,8 @@ mod tests {
     use crate::domaine::element::UIA_DISPARU;
     use crate::domaine::element::UIA_INACTIF;
     use crate::domaine::element::UIA_NON_PRIS;
+    use crate::domaine::element::essai::arbre_d_essai;
+    use crate::domaine::element::essai::vide;
     use crate::domaine::faux::AppelFaux;
     use crate::domaine::faux::FauxBureau;
     use crate::domaine::fenetre::IdFenetre;
@@ -304,6 +306,8 @@ mod tests {
             b.appels
         );
         assert!(gardes[3] < automatisation[0], "{:?}", b.appels);
+        // Le niveau de P, jugé à la position 6, ne se relit pas avant l'appel.
+        assert_eq!(compte(&b, &AppelFaux::Niveau(Some(100))), 1);
         assert_eq!(
             b.journal,
             vec![format!("{TETE}invoquer\tappli-essai\t0\t\n")]
@@ -508,6 +512,17 @@ mod tests {
                 AppelFaux::Agir(6, GesteUia::Basculer)
             ]
         );
+        // Indéterminée dans l'arbre, décochée par la première bascule : la seconde la coche.
+        let mut b = FauxBureau::avec_appli();
+        for a in &mut b.arbres {
+            a[6].coche = Some(2);
+        }
+        b.etats = VecDeque::from([etat(0), etat(1)]);
+        assert_eq!(
+            x(&mut b, "choisir --fenetre appli-essai --id case"),
+            Issue::fait(Vec::new())
+        );
+        assert_eq!(agis(&b).len(), 2);
     }
 
     #[test]
@@ -520,6 +535,36 @@ mod tests {
         );
         assert_eq!(agis(&b).len(), 1);
         assert_eq!(ecoule(&b), 2000);
+        // De même après la seconde bascule : la même sonde, 2 s au plus.
+        let mut b = FauxBureau::avec_appli();
+        b.etats = VecDeque::from([etat(2)]);
+        assert_eq!(
+            x(&mut b, "choisir --fenetre appli-essai --id case"),
+            echoue("l'état n'a pas changé en 2 s")
+        );
+        assert_eq!(agis(&b).len(), 2);
+        assert_eq!(ecoule(&b), 2000);
+    }
+
+    // L'arbre de W se sonde tant qu'il est vide, 2 s au plus, comme celui d'une lecture.
+    #[test]
+    fn geste_sonde_un_arbre_vide() {
+        let mut b = FauxBureau::avec_appli();
+        b.arbres = VecDeque::from([vide(), arbre_d_essai()]);
+        assert_eq!(
+            x(&mut b, "invoquer --fenetre appli-essai --id depart"),
+            Issue::fait(Vec::new())
+        );
+        assert_eq!(compte(&b, &AppelFaux::LireArbre(IdFenetre(1))), 2);
+        assert_eq!(ecoule(&b), 100);
+        let mut b = FauxBureau::avec_appli();
+        b.arbres = VecDeque::from([vide()]);
+        assert_eq!(
+            x(&mut b, "invoquer --fenetre appli-essai --id depart"),
+            introuvable("aucun élément ne répond au sélecteur")
+        );
+        assert_eq!(ecoule(&b), 2000);
+        assert!(agis(&b).is_empty());
     }
 
     #[test]
