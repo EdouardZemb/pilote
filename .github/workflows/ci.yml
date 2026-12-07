@@ -50,7 +50,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 9 # deux fois 4 min 03 s, le passage à froid du 22/11/2026
+    timeout-minutes: 20 # provisoire : remesuré à la Tâche 17 de la tranche 2
     permissions:
       contents: read
     steps:
@@ -91,7 +91,9 @@ jobs:
           $env:PILOTE_SENTINELLE = $s
           # --show-output : libtest garde pour lui ce qu'écrit un essai qui passe, dont les durées et
           # les codes que l'essai écrit sur sa sortie d'erreur pour qu'on les lise ici.
-          cargo test --workspace -- --include-ignored --test-threads=1 --show-output
+          # --no-fail-fast : sans lui, cargo s'arrête au premier binaire d'essais rouge, et les
+          # essais des fichiers suivants ne tournent pas.
+          cargo test --workspace --no-fail-fast -- --include-ignored --test-threads=1 --show-output
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $paru = Get-ChildItem -LiteralPath $s -Recurse -File -Force
           if ($paru) { $paru | ForEach-Object { $_.FullName.Substring($s.Length) }; throw 'un fichier a paru dans la sentinelle' }
@@ -128,15 +130,20 @@ jobs:
           name: pilote-essais
           # Les seuls fichiers de diagnostic que crée le module commun des essais, dans chaque
           # dossier jetable : les événements de chaque application, ceux du teneur du verrou, leur
-          # sortie d'erreur, l'erreur d'activer écrite par Git Bash et le journal de pilote. Les
+          # sortie d'erreur, l'erreur d'activer écrite par Git Bash, les deux sorties de pilote
+          # lancé sous un jeton restreint ou abaissé (restreint-sortie.txt, restreint-erreur.txt),
+          # les captures de pilote (les PNG de la racine du dossier) et le journal de pilote. Les
           # données de la WebView2 et les copies de l'exécutable, lourdes et sans diagnostic,
-          # restent exclues même si un motif s'élargit.
+          # restent exclues même si un motif s'élargit : les deux exclusions restent les dernières.
           path: |
             ${{ runner.temp }}/pilote-essais/*/evenements.txt
             ${{ runner.temp }}/pilote-essais/*/verrou.txt
             ${{ runner.temp }}/pilote-essais/*/erreur.txt
             ${{ runner.temp }}/pilote-essais/*/activer.txt
+            ${{ runner.temp }}/pilote-essais/*/*.png
             ${{ runner.temp }}/pilote-essais/*/AppData/Local/pilote/journal.tsv
+            ${{ runner.temp }}/pilote-essais/*/restreint-sortie.txt
+            ${{ runner.temp }}/pilote-essais/*/restreint-erreur.txt
             !${{ runner.temp }}/pilote-essais/*/webview2/**
             !${{ runner.temp }}/pilote-essais/**/*.exe
           if-no-files-found: warn
@@ -144,7 +151,7 @@ jobs:
   mutants:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 19 # deux fois 9 min 03 s, le plus long passage du 22/11/2026
+    timeout-minutes: 40 # provisoire : remesuré à la Tâche 17 de la tranche 2
     permissions:
       contents: read
     steps:

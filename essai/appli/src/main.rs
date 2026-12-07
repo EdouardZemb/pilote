@@ -2,7 +2,9 @@
 //! reçoit `<dossier WebView2> <fichier d'événements>`, puis ses options, et ouvre la fenêtre
 //! « Appli d'essai », dont la page dit chaque événement dans le fichier, une ligne par événement,
 //! `<titre de la fenêtre>\t<JSON>` ; la boucle y dit de même chaque touche que reçoit une fenêtre
-//! elle-même, hors de sa page. `appli-essai --tenir-le-verrou <fichier>` est un mode à part,
+//! elle-même, hors de sa page, et le gel de l'hôte, juste avant de dormir. Cinq options disent la
+//! fenêtre principale : sa couleur, si elle reste au-dessus, sa position, sa taille et son
+//! propriétaire. `appli-essai --tenir-le-verrou <fichier>` est un mode à part,
 //! sans fenêtre, qui tient le verrou des gestes. Ailleurs que sous Windows, elle dit qu'elle n'y
 //! tourne pas, et sort en 64.
 
@@ -35,10 +37,11 @@ mod fenetre {
         rc::Rc,
         time::{Duration, Instant},
     };
+    use tao::dpi::{PhysicalPosition, PhysicalSize};
     use tao::event::{ElementState, Event, WindowEvent};
     use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
     use tao::keyboard::Key;
-    use tao::platform::windows::WindowExtWindows;
+    use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
     use tao::window::{Window, WindowBuilder, WindowId};
     use windows::Win32::Foundation::{HWND, WAIT_ABANDONED, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{CreateMutexW, INFINITE, WaitForSingleObject};
@@ -72,11 +75,44 @@ mod fenetre {
     /// Une fenêtre et sa vue, que la boucle garde vivantes jusqu'à leur fermeture.
     type Ouverte = (Window, WebView);
 
+    /// Ce qu'une fenêtre a de propre : son titre, si elle se montre, l'élément focalisé au
+    /// chargement, puis ce que les options de fenêtre demandent pour la principale, et que le
+    /// dialogue n'a pas.
+    struct Forme<'a> {
+        titre: &'a str,
+        visible: bool,
+        focus: &'a str,
+        /// `--couleur` : la page ne montre qu'un bloc de cette couleur.
+        couleur: Option<&'a str>,
+        /// `--au-dessus` : la fenêtre reste au-dessus des autres.
+        au_dessus: bool,
+        /// `--taille` : la zone cliente, en pixels physiques.
+        taille: Option<(u32, u32)>,
+        /// `--proprietaire` : la fenêtre, d'un autre processus au besoin, qui possède celle-ci.
+        proprietaire: Option<isize>,
+    }
+
+    impl<'a> Forme<'a> {
+        /// Le dialogue : visible, sans aucune option de fenêtre.
+        fn dialogue(focus: &'a str) -> Forme<'a> {
+            Forme {
+                titre: TITRE_DIALOGUE,
+                visible: true,
+                focus,
+                couleur: None,
+                au_dessus: false,
+                taille: None,
+                proprietaire: None,
+            }
+        }
+    }
+
     /// Ce que la page demande à la boucle, par l'IPC.
     enum Ordre {
         /// Ouvrir le dialogue.
         Ouvrir,
-        /// Dormir tant de secondes sur le fil de la boucle : l'hôte ne répond plus.
+        /// Écrire la ligne `gel`, puis dormir tant de secondes sur le fil de la boucle : l'hôte ne
+        /// répond plus.
         Geler(u64),
         /// Un `keydown` reçu : le droit au premier plan, tombé à cette entrée, se renouvelle.
         Touche,
@@ -144,19 +180,34 @@ mod fenetre {
         let proxy = event_loop.create_proxy();
         let mut contexte = WebContext::new(Some(options.dossier.clone()));
         let focus = options.focus;
-        let visible = options.voler.is_none();
-        let principale = match ouvrir(
-            TITRE,
-            visible,
-            &event_loop,
-            &mut contexte,
-            &proxy,
-            &journal,
-            &focus,
-        ) {
+        let forme = Forme {
+            titre: TITRE,
+            visible: options.voler.is_none(),
+            focus: &focus,
+            couleur: options.couleur.as_deref(),
+            au_dessus: options.au_dessus,
+            taille: options.taille,
+            proprietaire: options.proprietaire,
+        };
+        let principale = match ouvrir(&forme, &event_loop, &mut contexte, &proxy, &journal) {
             Ok(o) => o,
             Err(e) => return echec(&format!("{TITRE} : {e}")),
         };
+        // La position se pose après la création, puis se relit : tao remplace en silence une
+        // position initiale hors d'un écran par celle que Windows choisit, et un essai qui vise un
+        // point de la fenêtre doit savoir où elle est. Avant la réduction, qui déplace la fenêtre.
+        // La relecture dit que Windows a posé la position demandée, pas qu'elle est dans un écran :
+        // la choisir dans le bureau reste à qui lance l'application.
+        if let Some((x, y)) = options.position {
+            principale.0.set_outer_position(PhysicalPosition::new(x, y));
+            let tenue = principale
+                .0
+                .outer_position()
+                .is_ok_and(|lue| (lue.x, lue.y) == (x, y));
+            if !tenue {
+                return echec(&format!("position non tenue : {x},{y}"));
+            }
+        }
         if options.reduite {
             principale.0.set_minimized(true);
         }
@@ -168,13 +219,11 @@ mod fenetre {
         ouvertes.insert(id_principale, principale);
         if options.dialogue {
             match ouvrir(
-                TITRE_DIALOGUE,
-                true,
+                &Forme::dialogue(&focus),
                 &event_loop,
                 &mut contexte,
                 &proxy,
                 &journal,
-                &focus,
             ) {
                 Ok(o) => {
                     ouvertes.insert(o.0.id(), o);
@@ -186,20 +235,21 @@ mod fenetre {
             *flot = ControlFlow::Wait;
             match evenement {
                 Event::UserEvent(Ordre::Ouvrir) => match ouvrir(
-                    TITRE_DIALOGUE,
-                    true,
+                    &Forme::dialogue(&focus),
                     cible,
                     &mut contexte,
                     &proxy,
                     &journal,
-                    &focus,
                 ) {
                     Ok(o) => {
                         ouvertes.insert(o.0.id(), o);
                     }
                     Err(e) => eprintln!("{TITRE_DIALOGUE} : {e}"),
                 },
+                // La ligne `gel` s'écrit avant le sommeil : un essai sait par elle que l'hôte ne
+                // répond plus, sans deviner un délai.
                 Event::UserEvent(Ordre::Geler(secondes)) => {
+                    ecrire(&journal, &regles::ligne(TITRE, regles::GEL));
                     std::thread::sleep(Duration::from_secs(secondes));
                 }
                 Event::UserEvent(Ordre::Touche) if permettre => {
@@ -249,26 +299,31 @@ mod fenetre {
         })
     }
 
-    /// Ouvre la fenêtre `titre`, visible ou cachée, et sa vue, qui charge la page par `essai://`,
-    /// l'élément `focus` focalisé. Le gestionnaire de l'IPC traduit `ouvrir` et `geler <s>` en
-    /// ordres, et écrit tout autre message dans le fichier d'événements, précédé du titre ; un
-    /// `keydown` envoie de plus `Ordre::Touche`. `Window::set_focus()` n'est jamais appelé : il
-    /// injecterait Alt par `SendInput`.
+    /// Ouvre la fenêtre que dit `forme`, visible ou cachée, toujours au-dessus si elle le demande,
+    /// à sa taille et sous son propriétaire s'ils sont donnés, et sa vue, qui charge la page par
+    /// `essai://`, à l'adresse que bâtit `regles::adresse`. Le gestionnaire de l'IPC traduit
+    /// `ouvrir` et `geler <s>` en ordres, et écrit tout autre message dans le fichier d'événements,
+    /// précédé du titre ; un `keydown` envoie de plus `Ordre::Touche`. `Window::set_focus()` n'est
+    /// jamais appelé : il injecterait Alt par `SendInput`.
     fn ouvrir(
-        titre: &str,
-        visible: bool,
+        forme: &Forme,
         cible: &EventLoopWindowTarget<Ordre>,
         contexte: &mut WebContext,
         proxy: &EventLoopProxy<Ordre>,
         journal: &Journal,
-        focus: &str,
     ) -> Result<Ouverte, String> {
-        let fenetre = WindowBuilder::new()
-            .with_title(titre)
-            .with_visible(visible)
-            .build(cible)
-            .map_err(|e| e.to_string())?;
-        let (proxy, journal, titre) = (proxy.clone(), Rc::clone(journal), titre.to_owned());
+        let mut plan = WindowBuilder::new()
+            .with_title(forme.titre)
+            .with_visible(forme.visible)
+            .with_always_on_top(forme.au_dessus);
+        if let Some((largeur, hauteur)) = forme.taille {
+            plan = plan.with_inner_size(PhysicalSize::new(largeur, hauteur));
+        }
+        if let Some(proprietaire) = forme.proprietaire {
+            plan = plan.with_owner_window(proprietaire);
+        }
+        let fenetre = plan.build(cible).map_err(|e| e.to_string())?;
+        let (proxy, journal, titre) = (proxy.clone(), Rc::clone(journal), forme.titre.to_owned());
         let vue = WebViewBuilder::new_with_web_context(contexte)
             .with_custom_protocol("essai".into(), |_id, _requete| {
                 Response::builder()
@@ -276,7 +331,7 @@ mod fenetre {
                     .body(Cow::Borrowed(PAGE.as_bytes()))
                     .unwrap()
             })
-            .with_url(format!("essai://localhost/?focus={focus}"))
+            .with_url(regles::adresse(forme.focus, forme.couleur))
             .with_browser_accelerator_keys(false)
             .with_default_context_menus(false)
             .with_devtools(false)
@@ -467,6 +522,16 @@ mod regles {
         pub focus: String,
         pub permettre: bool,
         pub voler: Option<(PathBuf, usize)>,
+        /// `--couleur <#rrggbb>` : la page ne montre qu'un bloc fixe de cette couleur.
+        pub couleur: Option<String>,
+        /// `--au-dessus` : la fenêtre toujours au-dessus des autres.
+        pub au_dessus: bool,
+        /// `--position <x>,<y>` : la position extérieure de la fenêtre, en pixels physiques.
+        pub position: Option<(i32, i32)>,
+        /// `--taille <l>,<h>` : la zone cliente, en pixels physiques, 1 au moins sur chaque axe.
+        pub taille: Option<(u32, u32)>,
+        /// `--proprietaire <hwnd>` : le HWND, en décimal, de la fenêtre qui possède celle-ci.
+        pub proprietaire: Option<isize>,
     }
 
     /// L'élément qui a le focus au chargement, sans `--focus`.
@@ -478,10 +543,17 @@ mod regles {
     /// Ce que porte le JSON d'une saisie de la page.
     const SAISIE: &[u8] = b"\"genre\":\"saisie\"";
 
+    /// Le corps de la ligne que l'hôte écrit juste avant de dormir, à l'ordre `geler`.
+    pub const GEL: &str = "{\"genre\":\"gel\"}";
+
+    /// Le début de l'adresse de la page, que suit l'élément à focaliser.
+    const ADRESSE: &str = "essai://localhost/?focus=";
+
     /// Lit les arguments, le nom de l'exécutable ôté. `--tenir-le-verrou`, en premier argument
     /// seulement, ouvre le mode du teneur : le fichier suit, et rien d'autre n'est admis. Sinon,
     /// `<dossier> <fichier>` viennent d'abord, puis les options, chacune une fois au plus. Chaque
-    /// refus rend son message, que l'application dit avant de sortir en 64.
+    /// refus rend son message, que l'application dit avant de sortir en 64. Une valeur ne commence
+    /// jamais par `--` ; un seul tiret y est admis, celui d'une position négative.
     pub fn analyser(args: &[OsString]) -> Result<Mode, String> {
         let mut reste = args.iter();
         let premier = reste.next();
@@ -506,6 +578,11 @@ mod regles {
             focus: FOCUS_PAR_DEFAUT.to_string(),
             permettre: false,
             voler: None,
+            couleur: None,
+            au_dessus: false,
+            position: None,
+            taille: None,
+            proprietaire: None,
         };
         let mut focus_lu = false;
         while let Some(arg) = reste.next() {
@@ -531,10 +608,70 @@ mod regles {
                         .ok_or_else(|| refusee(o, n))?;
                     options.voler = Some((PathBuf::from(cible), compte));
                 }
+                Some(o @ "--au-dessus") => drapeau(&mut options.au_dessus, o)?,
+                Some(o @ "--couleur") => {
+                    une_fois(options.couleur.is_some(), o)?;
+                    let v = valeur(&mut reste, o)?;
+                    options.couleur = Some(couleur(v).ok_or_else(|| refusee(o, v))?);
+                }
+                Some(o @ "--position") => {
+                    une_fois(options.position.is_some(), o)?;
+                    let v = valeur(&mut reste, o)?;
+                    options.position = Some(paire::<i32>(v).ok_or_else(|| refusee(o, v))?);
+                }
+                Some(o @ "--taille") => {
+                    une_fois(options.taille.is_some(), o)?;
+                    let v = valeur(&mut reste, o)?;
+                    let taille = paire::<u32>(v).filter(|(l, h)| *l >= 1 && *h >= 1);
+                    options.taille = Some(taille.ok_or_else(|| refusee(o, v))?);
+                }
+                Some(o @ "--proprietaire") => {
+                    une_fois(options.proprietaire.is_some(), o)?;
+                    let v = valeur(&mut reste, o)?;
+                    let hwnd = v
+                        .to_str()
+                        .and_then(|t| t.parse::<isize>().ok())
+                        .filter(|h| *h >= 1);
+                    options.proprietaire = Some(hwnd.ok_or_else(|| refusee(o, v))?);
+                }
                 _ => return Err(inconnue(arg)),
             }
         }
         Ok(Mode::Fenetres(options))
+    }
+
+    /// Refuse `option` si elle est déjà lue.
+    fn une_fois(deja_lue: bool, option: &str) -> Result<(), String> {
+        if deja_lue {
+            return Err(repetee(option));
+        }
+        Ok(())
+    }
+
+    /// Une couleur, `#rrggbb` : le croisillon, puis six chiffres hexadécimaux, rien d'autre.
+    fn couleur(valeur: &OsStr) -> Option<String> {
+        let texte = valeur.to_str()?;
+        let chiffres = texte.strip_prefix('#')?;
+        (chiffres.len() == 6 && chiffres.chars().all(|c| c.is_ascii_hexdigit()))
+            .then(|| texte.to_string())
+    }
+
+    /// Deux nombres séparés par une virgule, `<a>,<b>`, sans rien autour.
+    fn paire<T: std::str::FromStr>(valeur: &OsStr) -> Option<(T, T)> {
+        let (a, b) = valeur.to_str()?.split_once(',')?;
+        Some((a.parse().ok()?, b.parse().ok()?))
+    }
+
+    /// L'adresse de la page : l'élément `focus` à focaliser, puis la couleur du bloc, s'il y en a
+    /// une, sans son croisillon. L'adresse se bâtit en texte, et un `#` y ouvrirait le fragment,
+    /// que la page ne lit pas : elle relit `couleur=rrggbb`, et remet le croisillon.
+    pub fn adresse(focus: &str, couleur: Option<&str>) -> String {
+        let mut adresse = format!("{ADRESSE}{focus}");
+        if let Some(chiffres) = couleur.and_then(|c| c.strip_prefix('#')) {
+            adresse.push_str("&couleur=");
+            adresse.push_str(chiffres);
+        }
+        adresse
     }
 
     /// Vrai si `arg` commence par `--` : une option, jamais un chemin ni une valeur.
@@ -751,6 +888,118 @@ mod regles {
                     false,
                     None
                 )
+            );
+            let o = fenetres(&["profil", "evenements.txt"]);
+            assert_eq!(
+                (o.couleur, o.au_dessus, o.position, o.taille, o.proprietaire),
+                (None, false, None, None, None)
+            );
+        }
+
+        /// Les cinq options de fenêtre se lisent, la position négative comprise, et l'adresse de
+        /// la page porte la couleur sans son croisillon, qui y ouvrirait le fragment.
+        #[ignore = "hors du domaine de pilote : la sentinelle de la CI le lance"]
+        #[test]
+        fn options_de_fenetre_se_lisent() {
+            let o = fenetres(&[
+                "profil",
+                "evenements.txt",
+                "--couleur",
+                "#3366cc",
+                "--au-dessus",
+                "--position",
+                "-10,20",
+                "--taille",
+                "800,600",
+                "--proprietaire",
+                "65802",
+            ]);
+            assert_eq!(
+                (
+                    o.couleur.as_deref(),
+                    o.au_dessus,
+                    o.position,
+                    o.taille,
+                    o.proprietaire
+                ),
+                (
+                    Some("#3366cc"),
+                    true,
+                    Some((-10, 20)),
+                    Some((800, 600)),
+                    Some(65802)
+                )
+            );
+            let page = adresse(&o.focus, o.couleur.as_deref());
+            assert_eq!(page, "essai://localhost/?focus=depart&couleur=3366cc");
+            assert!(!page.contains('#'));
+            assert_eq!(adresse("champ", None), "essai://localhost/?focus=champ");
+            // La plus petite taille admise : un pixel sur chaque axe.
+            let petite = fenetres(&["profil", "evenements.txt", "--taille", "1,1"]);
+            assert_eq!(petite.taille, Some((1, 1)));
+        }
+
+        /// Chaque valeur mal formée d'une option de fenêtre est refusée par son message, une
+        /// valeur absente aussi, et chaque option ne se lit qu'une fois.
+        #[ignore = "hors du domaine de pilote : la sentinelle de la CI le lance"]
+        #[test]
+        fn options_de_fenetre_refusees() {
+            for (option, valeur) in [
+                ("--couleur", "3366cc"),
+                ("--couleur", "#33gg00"),
+                ("--couleur", "#3366c"),
+                ("--couleur", "#3366ccc"),
+                ("--position", "10"),
+                ("--position", "10,x"),
+                ("--position", "10,20,30"),
+                ("--taille", "0,600"),
+                ("--taille", "800,0"),
+                ("--taille", "800"),
+                ("--taille", "-800,600"),
+                ("--proprietaire", "0"),
+                ("--proprietaire", "-5"),
+                ("--proprietaire", "x"),
+            ] {
+                assert_eq!(
+                    refus(&["profil", "evenements.txt", option, valeur]),
+                    format!("valeur refusée : {option} {valeur}")
+                );
+            }
+            for option in ["--couleur", "--position", "--taille", "--proprietaire"] {
+                assert_eq!(
+                    refus(&["profil", "evenements.txt", option]),
+                    format!("valeur manquante : {option}")
+                );
+            }
+            for (mots, option) in [
+                (&["--au-dessus", "--au-dessus"][..], "--au-dessus"),
+                (
+                    &["--couleur", "#3366cc", "--couleur", "#cc6633"][..],
+                    "--couleur",
+                ),
+                (
+                    &["--position", "1,2", "--position", "3,4"][..],
+                    "--position",
+                ),
+                (&["--taille", "1,2", "--taille", "3,4"][..], "--taille"),
+                (
+                    &["--proprietaire", "1", "--proprietaire", "2"][..],
+                    "--proprietaire",
+                ),
+            ] {
+                let mut tout = vec!["profil", "evenements.txt"];
+                tout.extend_from_slice(mots);
+                assert_eq!(refus(&tout), format!("option répétée : {option}"));
+            }
+        }
+
+        /// La ligne que l'hôte écrit avant de dormir, que les essais attendent mot pour mot.
+        #[ignore = "hors du domaine de pilote : la sentinelle de la CI le lance"]
+        #[test]
+        fn gel_ecrit_sa_ligne() {
+            assert_eq!(
+                ligne("Appli d'essai", GEL),
+                "Appli d'essai\t{\"genre\":\"gel\"}\n"
             );
         }
 

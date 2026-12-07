@@ -11,6 +11,8 @@ use crate::domaine::processus::Processus;
 use crate::domaine::texte::Disposition;
 use std::path::Path;
 
+pub use crate::domaine::element::ElementLu;
+pub use crate::domaine::element::ErreurUia;
 pub use crate::domaine::texte::Produit;
 pub use crate::domaine::touches::Evenement;
 
@@ -31,8 +33,8 @@ pub enum EtatVerrou {
     Occupe,
 }
 
-/// Les trois faits lus qui disent si le poste est verrouillé (décision 10) : le nom du bureau
-/// d'entrée (`OpenInputDesktop`), puis les drapeaux et l'état de la session
+/// Les trois faits lus qui disent si le poste est verrouillé (ADR-0005, « Le poste verrouillé ») :
+/// le nom du bureau d'entrée (`OpenInputDesktop`), puis les drapeaux et l'état de la session
 /// (`WTSQuerySessionInformationW`, `WTSSessionInfoEx`). `None` : le fait ne se lit pas.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct EtatSession {
@@ -54,8 +56,73 @@ pub const WTS_INCONNU: i32 = -1;
 /// L'état de la session : active (`WTSActive`).
 pub const WTS_ACTIF: i32 = 0;
 
+/// Un rectangle à l'écran, en pixels physiques : son coin haut gauche, puis sa taille.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub largeur: u32,
+    pub hauteur: u32,
+}
+
+/// Un point de l'écran, en pixels physiques.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Les délais de l'automatisation : celui de la connexion à un fournisseur, et celui de chaque
+/// transaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DelaisUia {
+    pub connexion: Duree,
+    pub transaction: Duree,
+}
+
+/// Le focus du système : son processus, son marquage, et son indice dans la dernière lecture de
+/// l'arbre (`None` s'il n'en est pas un élément).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FocusLu {
+    pub pid: u32,
+    pub motdepasse: bool,
+    pub indice: Option<usize>,
+}
+
+/// L'état courant d'un élément, relu : `coche`, l'état du motif Toggle, s'il l'offre ; `choisi`,
+/// celui du motif SelectionItem, s'il l'offre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct EtatLu {
+    pub coche: Option<i32>,
+    pub choisi: Option<bool>,
+}
+
+/// Un appel de l'automatisation qui agit sur un élément : `SetFocus`, `Invoke`, `Toggle`, `Select`,
+/// ou `SetScrollPercent` vertical, au pourcentage donné.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GesteUia {
+    Focaliser,
+    Invoquer,
+    Basculer,
+    Choisir,
+    Defiler(u8),
+}
+
+/// Une capture : l'image de `fenetre` (le rectangle de la fenêtre à l'écran), en BGRA de haut en
+/// bas, le cadre de DWM et la zone cliente à l'écran, s'ils se lisent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    pub largeur: u32,
+    pub hauteur: u32,
+    pub bgra: Vec<u8>,
+    pub fenetre: Rect,
+    pub cadre: Option<Rect>,
+    pub client: Option<Rect>,
+}
+
 /// Le poste, tel que le domaine le lit et y agit. La disposition du clavier du fil focalisé
-/// (décision 2) en fait partie, par le super-trait `Disposition`.
+/// (ADR-0006, « Les touches et les textes à taper ») en fait partie, par le super-trait
+/// `Disposition`.
 pub trait Bureau: Disposition {
     /// L'instant présent, sur une horloge monotone.
     fn maintenant(&mut self) -> Moment;
@@ -91,12 +158,50 @@ pub trait Bureau: Disposition {
     fn niveau_integrite(&mut self, pid: Option<u32>) -> Option<u32>;
     /// Les touches de modification enfoncées, parmi `vk::MODIFICATEURS`.
     fn touches_enfoncees(&mut self) -> Vec<u8>;
-    /// Vrai si Verr. Maj est allumée.
-    fn verr_maj(&mut self) -> bool;
+    /// Verr. Maj allumée, ou `None` si son état ne se lit pas : le domaine refuse alors.
+    fn verr_maj(&mut self) -> Option<bool>;
     /// Restaure la fenêtre `f`, sans attendre qu'elle le soit : `est_reduite` le dit ensuite.
     fn restaurer(&mut self, f: IdFenetre);
     /// Demande le premier plan pour la fenêtre `f`, sans savoir si Windows l'accorde.
     fn demander_premier_plan(&mut self, f: IdFenetre);
     /// Envoie `lot` d'un seul tenant (`SendInput`), et rend le nombre d'événements insérés.
     fn envoyer(&mut self, lot: &[Evenement]) -> u32;
+    /// Ouvre le client de l'automatisation, avec ces délais. Aucune autre lecture de
+    /// l'automatisation ne la précède.
+    fn ouvrir_l_automatisation(&mut self, delais: DelaisUia) -> Result<(), ErreurUia>;
+    /// Les éléments de la vue de contrôle sous la fenêtre `f`, `f` en tête (indice 0), en ordre de
+    /// document, lus d'un seul tenant, sans valeur ; la couche garde ces éléments jusqu'à la
+    /// lecture suivante, et les autres méthodes les nomment par leur indice.
+    fn lire_l_arbre(&mut self, f: IdFenetre) -> Result<Vec<ElementLu>, ErreurUia>;
+    /// Le focus du système, `None` s'il n'y en a aucun. Son processus, son marquage ou son indice
+    /// qui ne se lisent pas font échouer la lecture : jamais une valeur par défaut.
+    fn lire_le_focus(&mut self) -> Result<Option<FocusLu>, ErreurUia>;
+    /// Le marquage courant de l'élément `i` (`CurrentIsPassword`) : une erreur, jamais `false` par
+    /// défaut.
+    fn relire_le_marquage(&mut self, i: usize) -> Result<bool, ErreurUia>;
+    /// La valeur courante de l'élément `i`, par le motif Value.
+    fn lire_la_valeur(&mut self, i: usize) -> Result<String, ErreurUia>;
+    /// L'état courant de l'élément `i`.
+    fn relire_l_etat(&mut self, i: usize) -> Result<EtatLu, ErreurUia>;
+    /// Fait le geste sur l'élément `i`.
+    fn agir(&mut self, i: usize, geste: GesteUia) -> Result<(), ErreurUia>;
+    /// Vrai si la fenêtre `f` répond dans `delai` (`SendMessageTimeoutW`, `WM_NULL`,
+    /// `SMTO_ABORTIFHUNG`).
+    fn repond(&mut self, f: IdFenetre, delai: Duree) -> bool;
+    /// L'image de la fenêtre `f`.
+    fn capturer(&mut self, f: IdFenetre) -> Result<Image, ErreurSysteme>;
+    /// Écrit `octets` dans le fichier `chemin`, à la place d'un fichier existant.
+    fn ecrire_fichier(&mut self, chemin: &Path, octets: &[u8]) -> Result<(), ErreurSysteme>;
+    /// La zone cliente de la fenêtre `f`, à l'écran ; `None` si elle ne se lit pas.
+    fn zone_cliente(&mut self, f: IdFenetre) -> Option<Rect>;
+    /// La fenêtre de premier niveau sous le point `p` (`GA_ROOT`), son processus et ses
+    /// propriétaires ; `None` s'il n'y en a aucune.
+    fn fenetre_sous(&mut self, p: Point) -> Option<PremierPlan>;
+    /// Le rectangle du bureau virtuel, tous les écrans compris.
+    fn bureau_virtuel(&mut self) -> Rect;
+    /// Vrai si le réglage de la souris inverse ses boutons.
+    fn boutons_inverses(&mut self) -> bool;
+    /// Vrai si le fil de `pilote` est sensible au DPI de chaque écran (PMv2) : les coordonnées lues
+    /// sont alors des pixels physiques.
+    fn sensible_au_dpi(&mut self) -> bool;
 }

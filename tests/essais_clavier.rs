@@ -1,8 +1,9 @@
 //! Les essais de bout en bout du clavier et des shells, contre l'application d'essai, sur le runner
 //! Windows de la CI : les accents, un caractère hors du plan de base et un CRLF, en UTF-16 ; AltGr
-//! et la touche `barre`, par la disposition française ; Tab ; les refus de `--comme-au-clavier` ;
+//! et la touche `barre`, par la disposition française ; Tab ; une flèche, par son balayage
+//! étendu ; les refus de `--comme-au-clavier` ;
 //! puis `pilote` appelé depuis PowerShell 5.1 et depuis Git Bash. Ils pilotent le bureau, et ne
-//! tournent jamais sur le poste (décision 13 du plan maître).
+//! tournent jamais sur le poste (`CLAUDE.md` : la CI seule les lance).
 
 #![cfg(windows)]
 
@@ -186,6 +187,49 @@ fn touche_tab_deplace_le_focus() {
         focus_apres_la_touche(&appli, avant, "Tab", "champ"),
         "aucun focus de champ après la touche Tab : {:?}",
         appli.lignes()
+    );
+}
+
+/// Bas, frappée par `touche` dans la zone de texte, arrive dans la page en `ArrowDown`, de `key`
+/// comme de `code` : une flèche part avec le préfixe de son balayage étendu. Sans lui, le même
+/// balayage est celui du 2 du pavé numérique, et la page lirait `Numpad2` dans `code` (LE-1 du
+/// registre) : aucune touche reçue ne porte un `code` du pavé numérique.
+#[ignore = "il pilote le bureau : la CI le lance"]
+#[test]
+fn touche_bas_donne_arrowdown() {
+    let appli = lancer_appli("appli-essai", &["--focus", "zone"]);
+    let profil = Profil::neuf("bas");
+    let avant = appli.lire_evenements().len();
+    let s = pilote(
+        &profil,
+        &["touche", "--fenetre", "appli-essai", "Bas"],
+        None,
+    );
+    assert_eq!(s.code, 0, "{}", s.message());
+    let touches = || -> Vec<Evenement> {
+        appli
+            .lire_evenements()
+            .into_iter()
+            .skip(avant)
+            .filter(|e| e.genre == "touche")
+            .collect()
+    };
+    assert!(
+        sonder(DELAI, || !touches().is_empty()),
+        "aucune touche reçue : {:?}",
+        appli.lignes()
+    );
+    thread::sleep(CALME);
+    let recues = touches();
+    assert!(
+        recues
+            .iter()
+            .any(|e| e.id == "zone" && e.key == "ArrowDown" && e.code == "ArrowDown"),
+        "{recues:?}"
+    );
+    assert!(
+        !recues.iter().any(|e| e.code.starts_with("Numpad")),
+        "{recues:?}"
     );
 }
 

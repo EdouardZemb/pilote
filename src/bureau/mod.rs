@@ -1,23 +1,36 @@
 //! La couche Windows : `BureauWindows`, qui lit et agit pour le domaine sans rien décider, puis lui
 //! rend des valeurs simples (ADR-0003). Les essais de bout en bout du runner Windows l'éprouvent.
 //!
-//! Aucune méthode ne panique : une lecture ratée devient une `ErreurSysteme`, `None`, ou la valeur
-//! qui ne laisse rien passer (une disposition illisible ne produit aucun caractère). Toute ressource
-//! de Windows ouverte ici se referme sur tous les chemins, par `Poignee` et par `Verrou`.
+//! Aucune méthode ne panique : une lecture ratée devient une `ErreurSysteme`, une `ErreurUia`,
+//! `None`, ou la valeur qui ne laisse rien passer (une disposition illisible ne produit aucun
+//! caractère). Toute ressource de Windows prise ici se rend sur tous les chemins : un handle par
+//! `Poignee`, le verrou par `Verrou`, le contexte de périphérique et la section DIB d'une capture
+//! par `capture::Dessin`, et chaque interface de COM par la crate `windows`, à sa sortie de portée.
 
+mod capture;
 mod clavier;
 mod fenetres;
 mod gardes;
 mod processus;
+mod uia;
 
 use crate::domaine::bureau::Bureau;
+use crate::domaine::bureau::DelaisUia;
 use crate::domaine::bureau::Duree;
+use crate::domaine::bureau::ElementLu;
 use crate::domaine::bureau::ErreurSysteme;
+use crate::domaine::bureau::ErreurUia;
+use crate::domaine::bureau::EtatLu;
 use crate::domaine::bureau::EtatSession;
 use crate::domaine::bureau::EtatVerrou;
 use crate::domaine::bureau::Evenement;
+use crate::domaine::bureau::FocusLu;
+use crate::domaine::bureau::GesteUia;
+use crate::domaine::bureau::Image;
 use crate::domaine::bureau::Moment;
+use crate::domaine::bureau::Point;
 use crate::domaine::bureau::Produit;
+use crate::domaine::bureau::Rect;
 use crate::domaine::fenetre::FenetreLue;
 use crate::domaine::fenetre::IdFenetre;
 use crate::domaine::fenetre::PremierPlan;
@@ -33,20 +46,31 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Foundation::HWND;
 
-/// Le poste réel : le journal ouvert, et le verrou des gestes une fois demandé, que `Drop` relâche
-/// puis ferme, du fil qui l'a pris.
+/// Le poste réel : le journal ouvert ; le verrou des gestes une fois demandé, que `Drop` relâche
+/// puis ferme, du fil qui l'a pris ; et l'automatisation une fois ouverte, avec les éléments de la
+/// dernière lecture de l'arbre, qui naissent et meurent sur le fil de `lancer`.
 pub struct BureauWindows {
     journal: Option<File>,
     verrou: Option<gardes::Verrou>,
+    automatisation: Option<uia::Automatisation>,
 }
 
 impl BureauWindows {
-    /// Un bureau sans journal ouvert ni verrou demandé.
+    /// Un bureau sans journal ouvert, ni verrou demandé, ni automatisation ouverte.
     pub fn new() -> BureauWindows {
         BureauWindows {
             journal: None,
             verrou: None,
+            automatisation: None,
         }
+    }
+
+    /// L'automatisation ouverte ; une erreur, pour `appel`, si elle ne l'est pas : le domaine
+    /// l'ouvre avant toute autre lecture.
+    fn automatisation(&mut self, appel: &str) -> Result<&mut uia::Automatisation, ErreurUia> {
+        self.automatisation
+            .as_mut()
+            .ok_or_else(|| uia::non_ouverte(appel))
     }
 }
 
@@ -141,7 +165,7 @@ impl Bureau for BureauWindows {
         clavier::touches_enfoncees()
     }
 
-    fn verr_maj(&mut self) -> bool {
+    fn verr_maj(&mut self) -> Option<bool> {
         clavier::verr_maj()
     }
 
@@ -155,6 +179,70 @@ impl Bureau for BureauWindows {
 
     fn envoyer(&mut self, lot: &[Evenement]) -> u32 {
         clavier::envoyer(lot)
+    }
+
+    fn ouvrir_l_automatisation(&mut self, delais: DelaisUia) -> Result<(), ErreurUia> {
+        self.automatisation = Some(uia::ouvrir(delais)?);
+        Ok(())
+    }
+
+    fn lire_l_arbre(&mut self, f: IdFenetre) -> Result<Vec<ElementLu>, ErreurUia> {
+        self.automatisation("lire_l_arbre")?
+            .lire_l_arbre(hwnd_de(f))
+    }
+
+    fn lire_le_focus(&mut self) -> Result<Option<FocusLu>, ErreurUia> {
+        self.automatisation("lire_le_focus")?.lire_le_focus()
+    }
+
+    fn relire_le_marquage(&mut self, i: usize) -> Result<bool, ErreurUia> {
+        self.automatisation("relire_le_marquage")?
+            .relire_le_marquage(i)
+    }
+
+    fn lire_la_valeur(&mut self, i: usize) -> Result<String, ErreurUia> {
+        self.automatisation("lire_la_valeur")?.lire_la_valeur(i)
+    }
+
+    fn relire_l_etat(&mut self, i: usize) -> Result<EtatLu, ErreurUia> {
+        self.automatisation("relire_l_etat")?.relire_l_etat(i)
+    }
+
+    fn agir(&mut self, i: usize, geste: GesteUia) -> Result<(), ErreurUia> {
+        self.automatisation("agir")?.agir(i, geste)
+    }
+
+    fn repond(&mut self, f: IdFenetre, delai: Duree) -> bool {
+        fenetres::repond(f, delai)
+    }
+
+    fn capturer(&mut self, f: IdFenetre) -> Result<Image, ErreurSysteme> {
+        capture::capturer(f)
+    }
+
+    fn ecrire_fichier(&mut self, chemin: &Path, octets: &[u8]) -> Result<(), ErreurSysteme> {
+        std::fs::write(chemin, octets)
+            .map_err(|e| ErreurSysteme(format!("écriture du fichier : {e}")))
+    }
+
+    fn zone_cliente(&mut self, f: IdFenetre) -> Option<Rect> {
+        fenetres::zone_cliente(f)
+    }
+
+    fn fenetre_sous(&mut self, p: Point) -> Option<PremierPlan> {
+        fenetres::fenetre_sous(p)
+    }
+
+    fn bureau_virtuel(&mut self) -> Rect {
+        fenetres::bureau_virtuel()
+    }
+
+    fn boutons_inverses(&mut self) -> bool {
+        clavier::boutons_inverses()
+    }
+
+    fn sensible_au_dpi(&mut self) -> bool {
+        fenetres::sensible_au_dpi()
     }
 }
 

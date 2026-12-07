@@ -4,7 +4,7 @@
 //! (`CLASSE_CADRE`) l'est quand son AUMID est celui des Paramètres, ou quand il n'en a pas et
 //! qu'aucun enfant d'un autre processus ne se lit : réduit, le cadre des Paramètres ne garde que ses
 //! propres filles. Rien ne configure cette liste. KeePassXC a sa propre règle, que `gestes` juge
-//! pour `touche` et `taper` (décision 3).
+//! pour `touche` et `taper` (ADR-0005, « KeePassXC »).
 
 use crate::domaine::fenetre::FenetreLue;
 use crate::domaine::processus::Processus;
@@ -241,8 +241,8 @@ mod tests {
         c.pids_enfants = vec![5, 77];
         assert_eq!(fenetre_refusee(&c, &t), Some("SystemSettings".into()));
     }
-    // KeePassXC n'est pas dans la liste de refus : `activer` vers lui reste permis, et seuls
-    // `touche` et `taper` le refusent, par `keepassxc_dans`.
+    // KeePassXC n'est pas dans la liste de refus : `activer` vers lui reste permis, et `touche` et
+    // `taper` y appliquent la règle du champ, par `keepassxc_dans`.
     #[test]
     fn keepassxc_n_est_pas_dans_la_liste_de_refus() {
         let t = [p(10, 0, "KeePassXC.exe", Some(1))];
