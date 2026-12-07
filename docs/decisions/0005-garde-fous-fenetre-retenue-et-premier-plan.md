@@ -839,14 +839,22 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   et au compte des essais, contre l'application d'essai, qui tient des essais le niveau haut. Le
   premier, au jeton restreint, sort `fenetres` en 0 et liste l'application : il prouve le
   lancement, le bureau, le journal et l'énumération, sans verrou ni niveau, et sépare ces causes du
-  refus jugé ensuite. Le deuxième, au jeton restreint (`CreateRestrictedToken` : le groupe
-  Administrateurs en refus seul, les privilèges retirés), éprouve la configuration du poste : le
-  jeton filtré d'une session ordinaire lit le niveau d'une cible élevée du même compte, et `touche`
-  sort en 1, « fenêtre plus élevée que pilote ». Le troisième, au jeton seulement abaissé
-  (`DuplicateTokenEx`), où le groupe Administrateurs, actif, ouvre sûrement le jeton de la cible,
-  éprouve la comparaison des deux niveaux lus. Dans les deux, aucune frappe n'arrive, le journal du
-  profil garde la ligne du refus, et la même touche, d'un `pilote` au niveau des essais, arrive
-  ensuite à l'application.
+  refus jugé ensuite ; le jeton n'y est prouvé que par construction, `fenetres` n'ayant pas de
+  garde du niveau. Le deuxième, au jeton restreint (`CreateRestrictedToken` : le groupe
+  Administrateurs en refus seul, les privilèges retirés), reproduit la configuration du poste : un
+  jeton fait comme le jeton filtré d'une session ordinaire, du même compte, lit sur le runner le
+  niveau d'une cible élevée, et `touche` sort en 1, « fenêtre plus élevée que pilote ». Ce jeton
+  est une imitation, tirée du jeton élevé des essais dans leur session d'ouverture : pour le jeton
+  filtré du poste lui-même, un jeton lié, le fait reste porté par la sonde du 2026-11-21. Le
+  troisième, au jeton seulement abaissé (`DuplicateTokenEx`), où le groupe Administrateurs reste
+  actif, éprouve la comparaison des deux niveaux lus ; quand le deuxième passe, il ne prouve rien
+  de plus, et son rôle est de dire, si le deuxième échouait sur un niveau illisible, que la
+  comparaison tient quand le jeton de la cible s'ouvre. Dans les deux, la garde est prouvée par le
+  code, le message, la sortie vide et la ligne du refus que garde le journal du profil ; aucune
+  frappe n'arrive, ce que Windows assurerait seul, en écartant sans erreur l'envoi d'un processus
+  du niveau moyen vers une fenêtre du niveau haut ; et la même touche, d'un `pilote` au niveau des
+  essais, arrive ensuite à l'application : ses événements disent les frappes, elle se pilote, et
+  le refus tient au jeton de `pilote`.
 - **Le niveau d'un dialogue d'un autre processus** (« Le niveau d'intégrité se juge par
   comparaison ») : `src/domaine/gestes.rs`, `niveau_juge_pour_un_dialogue_d_un_autre_processus` et
   `garde_lit_entre_deux_puis_relit_le_premier_plan` ; `src/domaine/automatisation.rs`,

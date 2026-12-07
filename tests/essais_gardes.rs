@@ -15,6 +15,7 @@ use commun::CALME;
 use commun::DELAI;
 use commun::Evenement;
 use commun::Jeton;
+use commun::NIVEAU_HAUT;
 use commun::Profil;
 use commun::REGLE_ENFANT;
 use commun::REGLES_QUI_REFUSENT;
@@ -68,9 +69,6 @@ const DEPLACEMENT_SEUL: &str = "KeePassXC : seules les touches de déplacement p
 
 /// Le refus d'une fenêtre dont le niveau d'intégrité dépasse celui de `pilote`.
 const PLUS_ELEVEE: &str = "fenêtre plus élevée que pilote";
-
-/// Le niveau d'intégrité haut, celui des essais sur le runner et de l'application qu'ils lancent.
-const NIVEAU_HAUT: u32 = 0x3000;
 
 /// Le journal de `pilote`, sous la racine d'un profil.
 const JOURNAL: &str = r"AppData\Local\pilote\journal.tsv";
@@ -688,10 +686,12 @@ fn exiger_la_ligne_du_journal(journal: &[String], sous_commande: &str, code: &st
     assert_eq!((champs[2], champs[4]), (sous_commande, code), "{journal:?}");
 }
 
-/// `pilote`, sous le jeton restreint d'une session ordinaire, lit les fenêtres : `fenetres` sort
-/// en 0, liste l'application d'essai, et son journal tombe dans le profil. L'essai prouve le
-/// lancement sous ce jeton, le bureau, le journal et l'énumération, sans verrou ni niveau
-/// d'intégrité : il sépare ces causes du refus que jugent les deux essais suivants.
+/// `pilote`, sous le jeton restreint, fait comme le jeton filtré d'une session ordinaire, lit les
+/// fenêtres : `fenetres` sort en 0, liste l'application d'essai, et son journal tombe dans le
+/// profil. L'essai prouve le lancement sous ce jeton, le bureau, le journal et l'énumération, sans
+/// verrou ni niveau d'intégrité : il sépare ces causes du refus que jugent les deux essais
+/// suivants. Le jeton n'y est prouvé que par construction (`pilote_restreint` le vérifie avant de
+/// lancer) : `fenetres` n'a pas de garde du niveau, et sortirait de même sous le jeton des essais.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn pilote_restreint_lit_les_fenetres() {
@@ -712,9 +712,12 @@ fn pilote_restreint_lit_les_fenetres() {
 /// Le refus d'une fenêtre plus élevée que `pilote` (ADR-0005, « Le niveau d'intégrité se juge par
 /// comparaison »), `pilote` lancé sous `jeton`, au niveau moyen, contre l'application d'essai, qui
 /// tient du runner le niveau haut : `touche` sort en 1, « fenêtre plus élevée que pilote », sans
-/// qu'aucune frappe arrive, et le journal du profil garde la ligne du refus. Deux témoins : le
-/// niveau de l'application se lit haut avant le geste ; après le refus, la même touche, de `pilote`
-/// au niveau des essais, arrive à l'application, dont les événements auraient donc dit une frappe.
+/// rien sur sa sortie, et le journal du profil garde la ligne du refus. C'est ce code, ce message
+/// et cette ligne qui prouvent la garde. Aucune frappe n'arrive, mais ce fait ne la prouve pas :
+/// Windows écarte de lui-même, sans erreur, l'envoi d'un processus du niveau moyen vers une
+/// fenêtre du niveau haut. Deux témoins : le niveau de l'application se lit haut avant le geste ;
+/// après le refus, la même touche, de `pilote` au niveau des essais, arrive à l'application, dont
+/// les événements disent donc les frappes, et qui se pilote : le refus tient au jeton de `pilote`.
 fn refuser_une_fenetre_plus_elevee(nom: &str, jeton: Jeton) {
     let appli = lancer_appli("appli-essai", &[]);
     let niveau = niveau_du_processus(appli.pid);
@@ -745,17 +748,21 @@ fn refuser_une_fenetre_plus_elevee(nom: &str, jeton: Jeton) {
     );
 }
 
-/// Sous le jeton restreint, celui d'une session ordinaire du poste (le groupe Administrateurs en
-/// refus seul, les privilèges retirés, le niveau moyen), `pilote` refuse une fenêtre plus élevée :
-/// il lit le niveau d'une cible élevée du même compte, et le compare au sien.
+/// Sous le jeton restreint, fait comme le jeton filtré d'une session ordinaire du poste (le groupe
+/// Administrateurs en refus seul, les privilèges retirés, le niveau moyen), `pilote` refuse une
+/// fenêtre plus élevée : il lit le niveau d'une cible élevée du même compte, et le compare au
+/// sien. Le jeton est une imitation, tirée du jeton élevé des essais dans leur session
+/// d'ouverture : le jeton filtré du poste lui-même, la sonde de l'ADR-0005 le porte.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn refuse_une_fenetre_plus_elevee() {
     refuser_une_fenetre_plus_elevee("plus-elevee-restreint", Jeton::Restreint);
 }
 
-/// Sous le jeton seulement abaissé au niveau moyen, où le groupe Administrateurs, actif, ouvre
-/// sûrement le jeton de la cible, `pilote` refuse de même : la comparaison des deux niveaux lus.
+/// Sous le jeton seulement abaissé au niveau moyen, où le groupe Administrateurs reste actif,
+/// `pilote` refuse de même : la comparaison des deux niveaux lus. Quand l'essai du jeton restreint
+/// passe, celui-ci ne prouve rien de plus ; s'il échouait sur un niveau illisible, celui-ci dirait
+/// si la comparaison tient quand le jeton de la cible s'ouvre.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn refuse_une_fenetre_plus_elevee_au_jeton_abaisse() {
@@ -830,7 +837,7 @@ fn journal_tombe_dans_le_profil_redirige() {
         None,
     );
     assert_eq!(t.code, 0, "{}", t.message());
-    let chemin = profil.racine.join(r"AppData\Local\pilote\journal.tsv");
+    let chemin = profil.racine.join(JOURNAL);
     let journal =
         fs::read_to_string(&chemin).unwrap_or_else(|e| panic!("{} : {e}", chemin.display()));
     let lignes: Vec<&str> = journal.lines().collect();

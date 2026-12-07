@@ -737,7 +737,7 @@ const SE_GROUP_INTEGRITY: u32 = 0x20;
 
 /// Le niveau d'intégrité haut, celui des essais sur le runner : le dernier sous-identifiant de
 /// S-1-16-12288.
-const NIVEAU_HAUT: u32 = 0x3000;
+pub const NIVEAU_HAUT: u32 = 0x3000;
 
 /// Le niveau d'intégrité moyen, celui d'une session ordinaire, que reçoit le jeton tiré : le dernier
 /// sous-identifiant de S-1-16-8192.
@@ -756,8 +756,10 @@ const DROITS_DU_JETON: TOKEN_ACCESS_MASK = TOKEN_ACCESS_MASK(
 /// niveau d'intégrité se juge par comparaison »).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Jeton {
-    /// Le jeton filtré d'une session ordinaire : le groupe Administrateurs en refus seul, les
-    /// privilèges retirés (`CreateRestrictedToken`, `DISABLE_MAX_PRIVILEGE`), puis le niveau moyen.
+    /// Un jeton fait comme le jeton filtré d'une session ordinaire : le groupe Administrateurs en
+    /// refus seul, les privilèges retirés (`CreateRestrictedToken`, `DISABLE_MAX_PRIVILEGE`), puis
+    /// le niveau moyen. C'est une imitation, dans la session d'ouverture des essais : le jeton
+    /// filtré de l'UAC est un jeton lié, d'une autre session d'ouverture.
     Restreint,
     /// Le jeton des essais, dupliqué, au seul niveau abaissé : le groupe Administrateurs y reste
     /// actif.
@@ -994,7 +996,10 @@ fn ouvrir_au_niveau_moyen(profil: &Profil) {
         ["/grant", droit.as_str(), "/T", "/Q"],
     ] {
         let mut commande = Command::new(&icacls);
-        commande.arg(&profil.racine).args(options);
+        commande
+            .arg(&profil.racine)
+            .args(options)
+            .envs(profil.variables());
         let s = executer(commande, None);
         assert!(
             s.code == 0,
@@ -1077,7 +1082,10 @@ fn fichier_herite(chemin: Option<&Path>) -> File {
 /// rendu. Le profil s'ouvre d'abord au niveau moyen et au compte des essais ; les sorties de
 /// `pilote` vont dans `restreint-sortie.txt` et `restreint-erreur.txt` du profil, que l'étape de
 /// dépôt emporte ; son entrée est `NUL`, son bureau `winsta0\default`, son environnement celui du
-/// profil, et il naît sans console. Il a 30 s : au-delà, il est tué, et l'appel panique.
+/// profil, et il naît sans console. Il a 30 s : au-delà, il est tué, et l'appel panique, avec ses
+/// deux sorties et le journal du profil. Il hérite de tout handle héritable des essais, pas des
+/// seuls trois fichiers, et ces trois fichiers ne vont à aucun autre enfant parce que la CI lance
+/// les essais un à la fois (`--test-threads=1`).
 ///
 /// Avant de lancer, trois preuves, chacune avec sa panique : les essais sont au niveau haut (sinon
 /// « le runner n'est pas élevé : l'essai ne prouverait rien ») ; le jeton tiré se lit au niveau
@@ -1141,9 +1149,10 @@ pub fn pilote_restreint(profil: &Profil, args: &[&str], jeton: Jeton) -> Sortie 
         let _ = unsafe { TerminateProcess(processus.0, 1) };
         panic!(
             "pilote sous le jeton {jeton:?} n'a pas fini en 30 s ({attente:?}) ; sortie : {:?} ; \
-             erreur : {:?}",
+             erreur : {:?} ; journal : {:?}",
             fs::read_to_string(&chemin_sortie),
-            fs::read_to_string(&chemin_erreur)
+            fs::read_to_string(&chemin_erreur),
+            fs::read_to_string(profil.racine.join(r"AppData\Local\pilote\journal.tsv"))
         );
     }
     let duree = debut.elapsed();
@@ -1151,7 +1160,9 @@ pub fn pilote_restreint(profil: &Profil, args: &[&str], jeton: Jeton) -> Sortie 
     unsafe { GetExitCodeProcess(processus.0, &raw mut code) }
         .unwrap_or_else(|e| panic!("GetExitCodeProcess : {e}"));
     Sortie {
-        code: i32::try_from(code).unwrap_or(-1),
+        // Les 32 bits tels quels, comme `executer` : un code NTSTATUS (0xC0000142, un lancement
+        // sans accès au bureau) reste lisible, négatif.
+        code: code.cast_signed(),
         sortie: fs::read(&chemin_sortie)
             .unwrap_or_else(|e| panic!("{} : {e}", chemin_sortie.display())),
         erreur: fs::read(&chemin_erreur)
@@ -1571,11 +1582,12 @@ impl Parametres {
         unsafe { IsIconic(self.cadre) }.as_bool()
     }
 
-    /// La règle de la liste de refus que cette lecture désigne pour le cadre, faite maintenant,
-    /// dans l'ordre où `pilote` les juge (`refus::fenetre_refusee`) : « enfant SystemSettings »,
-    /// « AUMID des Paramètres » ou « ni enfant ni AUMID lisibles », les trois de
+    /// La règle de la liste de refus que désigne, pour le cadre, la lecture que l'essai en fait
+    /// maintenant, dans l'ordre où `pilote` les juge (`refus::fenetre_refusee`) : « enfant
+    /// SystemSettings », « AUMID des Paramètres » ou « ni enfant ni AUMID lisibles », les trois de
     /// `REGLES_QUI_REFUSENT` ; sinon « AUMID d'une autre application » ou « enfant d'un autre
     /// processus, sans AUMID », qui ne refusent pas.
+    ///
     /// Les enfants sont ceux qu'un autre processus que celui du cadre porte, et qui se lisent dans
     /// l'instantané des processus ; l'AUMID se lit sur un fil neuf en STA, comme `pilote` le lit
     /// (ADR-0005, « Ce que la tranche 2 précise ou change », COM en MTA). Ce n'est pas tout
