@@ -1070,7 +1070,7 @@ pub struct Parametres {
 pub const REGLES_QUI_REFUSENT: [&str; 3] = [REGLE_ENFANT, REGLE_AUMID, REGLE_RIEN_DE_LISIBLE];
 
 /// Le cadre porte une fenêtre enfant de `SystemSettings.exe`.
-const REGLE_ENFANT: &str = "enfant SystemSettings";
+pub const REGLE_ENFANT: &str = "enfant SystemSettings";
 
 /// L'AUMID du cadre est celui des Paramètres.
 const REGLE_AUMID: &str = "AUMID des Paramètres";
@@ -1099,7 +1099,10 @@ impl Parametres {
     /// autre application » ou « enfant d'un autre processus, sans AUMID », qui ne refusent pas.
     /// Les enfants sont ceux qu'un autre processus que celui du cadre porte, et qui se lisent dans
     /// l'instantané des processus ; l'AUMID se lit sur un fil neuf en STA, comme `pilote` le lit
-    /// (ADR-0005, « Ce que la tranche 2 précise ou change », COM en MTA).
+    /// (ADR-0005, « Ce que la tranche 2 précise ou change », COM en MTA). Ce n'est pas tout
+    /// `fenetre_refusee` : seul l'enfant `SystemSettings.exe` y compte, quand `pilote` refuse aussi
+    /// l'enfant de tout autre processus de sa liste, sous un autre message ; et ni le processus du
+    /// cadre ni sa classe, lue quand le cadre a été trouvé, ne s'y rejugent.
     pub fn regle(&self) -> &'static str {
         exiger_la_ci();
         let tous = instantane();

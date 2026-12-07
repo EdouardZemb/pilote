@@ -5,7 +5,7 @@
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
 - **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point ; Verr. Maj lue sur un fil neuf ; les essais de bout en bout de la lecture et de la capture nommés dans « Confirmation »
-- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation » ; l'échelle de la normalisation du pointeur, mesurée au bord du bureau virtuel ; les essais de bout en bout de la liste de refus, de la règle du champ de KeePassXC et de la capture refusée de ses fenêtres nommés dans « Confirmation »
+- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation » ; l'échelle de la normalisation du pointeur, mesurée au bord du bureau virtuel ; la liste de refus, ses tests du domaine et ses essais de bout en bout, puis les essais de bout en bout de la règle du champ de KeePassXC et de la capture refusée de ses fenêtres, nommés dans « Confirmation »
 
 ## Contexte
 
@@ -567,9 +567,10 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
 - Les AUMID d'une énumération se lisent ensemble sur un seul fil neuf, initialisé en STA
   (`COINIT_APARTMENTTHREADED`), puis `CoUninitialize` et `join` : leur lecture ne dépend pas du
   modèle du fil principal, que la documentation de `SHGetPropertyStoreForWindow` ne dit pas, et
-  c'est celle des essais, qui lisent l'AUMID dans un processus en STA, si bien que l'essai des
-  Paramètres dit ce que lit `pilote`. Un fil par énumération, et non par fenêtre, garde le coût
-  d'une commande. Un fil qui ne naît pas, qui panique, ou dont l'initialisation en STA échoue,
+  c'est celle de l'essai des Paramètres, qui lit de même l'AUMID du cadre sur un fil neuf en STA
+  avant de juger, si bien qu'il dit ce que lit `pilote`. Un fil par énumération, et non par
+  fenêtre, garde le coût d'une commande. Un fil qui ne naît pas, qui panique, ou dont
+  l'initialisation en STA échoue,
   rend `None` pour chaque fenêtre, sans aucune lecture (sans STA, il lirait sous le MTA implicite
   du processus) et sans que la panique sorte du fil, et une lecture ratée `None` pour la sienne :
   le domaine refuse le cadre sans AUMID dont aucun enfant d'un autre processus ne se lit (« La
@@ -671,10 +672,13 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `parametres_reduits_restent_refuses` : une copie de l'application d'essai nommée
   `SystemSettings` refuse `activer`, `taper`, `arbre` et `capture`, qui n'écrit aucun fichier,
   sans rien recevoir, et ne paraît pas dans `fenetres`, quand l'application permise, à côté, reste
-  visée ; devant le cadre réduit des vrais Paramètres du runner, l'essai lit, juste avant
-  `activer`, la règle qui le juge, l'AUMID sur un fil neuf en STA comme `pilote` le lit, l'écrit,
-  et exige le refus en 1 pour chacune des trois qui refusent (l'enfant `SystemSettings`, l'AUMID
-  des Paramètres, ni enfant ni AUMID lisibles).
+  visée ; devant le cadre réduit des vrais Paramètres du runner, l'essai lit, avant `activer`, la
+  règle que sa propre lecture désigne, l'AUMID sur un fil neuf en STA comme `pilote` le lit, après
+  avoir attendu, 5 s au plus, que l'enfant `SystemSettings` se détache du cadre ; il l'écrit, et
+  exige le refus en 1 pour chacune des trois qui refusent (l'enfant `SystemSettings`, l'AUMID des
+  Paramètres, ni enfant ni AUMID lisibles). Les trois refusent par le même code et le même
+  message : chaque passage n'éprouve que la règle qu'il écrit, et ne dit pas laquelle `pilote` a
+  appliquée.
 - **Aucun `SetValue`** : `tests/statique.rs`, `refuse_set_value_partout` et
   `sources_respectent_les_regles`.
 - **Aucune valeur par le cache de l'automatisation, ni par les motifs LegacyIAccessible et Text**
@@ -820,8 +824,9 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   parte, quand `Gauche` passe et arrive dans le champ, seule frappe reçue ; le focus dans une zone
   de texte, un texte qui porte une tabulation est refusé sans une frappe, `touche Tab` passe et
   porte le focus dans le mot de passe, où `taper` refuse alors ; le focus dans un champ
-  ordinaire, `taper` passe, et le champ reçoit le texte entier. Chaque lancement prouve d'abord,
-  par `focus`, que le focus de l'automatisation est dans le champ voulu.
+  ordinaire, `taper` passe, et le champ reçoit le texte entier. Dans chaque lancement, `focus`
+  prouve que le focus de l'automatisation est dans le champ voulu, avant tout `taper` et tout
+  `touche` qui doit atteindre la garde du focus.
 - **Le niveau d'un dialogue d'un autre processus** (« Le niveau d'intégrité se juge par
   comparaison ») : `src/domaine/gestes.rs`, `niveau_juge_pour_un_dialogue_d_un_autre_processus` et
   `garde_lit_entre_deux_puis_relit_le_premier_plan` ; `src/domaine/automatisation.rs`,

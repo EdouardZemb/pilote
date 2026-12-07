@@ -14,6 +14,7 @@ use commun::CALME;
 use commun::DELAI;
 use commun::Evenement;
 use commun::Profil;
+use commun::REGLE_ENFANT;
 use commun::REGLES_QUI_REFUSENT;
 use commun::Shell;
 use commun::Sortie;
@@ -462,14 +463,17 @@ fn copie_systemsettings_refusee() {
 }
 
 /// Les vrais Paramètres, réduits, restent refusés : leur cadre réduit ne garde que ses propres
-/// filles, et son AUMID ou l'absence d'enfant lisible le refuse. Le cadre doit être encore réduit
-/// juste avant `activer` : sinon l'enfant `SystemSettings` refuserait seul, et l'essai ne
-/// prouverait rien du cadre réduit. La règle qui juge le cadre se lit juste avant `activer`
-/// (`Parametres::regle`), l'AUMID en STA comme `pilote` le lit : si elle est l'une des trois qui
-/// refusent, `activer` sort en 1 avec le message de SystemSettings, et rien d'autre ; sinon le
-/// cadre n'est pas refusé, et l'essai n'admet que le 2 d'une fenêtre absente, sans son titre. Cet
-/// état, cette règle, le code reçu et la sortie de `fenetres` s'écrivent sur la sortie d'erreur.
-/// La garde des Paramètres les ferme à la fin, essai en échec compris.
+/// filles, et son AUMID ou l'absence d'enfant lisible le refuse. La règle que la lecture de l'essai
+/// désigne se lit avant `activer` (`Parametres::regle`), l'AUMID en STA comme `pilote` le lit.
+/// L'enfant `SystemSettings` se détache une fois le cadre réduit : tant que la règle lue est la
+/// sienne, elle se relit, 5 s au plus, puisqu'il refuserait seul, et que l'essai ne prouverait
+/// alors rien du cadre réduit. Le cadre doit être encore réduit juste avant `activer`. Si la règle
+/// lue est l'une des trois qui refusent, `activer` sort en 1 avec le message de SystemSettings, et
+/// rien d'autre ; sinon le cadre n'est pas refusé, et l'essai n'admet que le 2 d'une fenêtre
+/// absente, sans son titre. Les trois refusent par le même code et le même message : chaque passage
+/// n'éprouve que la règle qu'il écrit, et ne dit pas laquelle `pilote` a appliquée. Cet état, cette
+/// règle, le code reçu et la sortie de `fenetres` s'écrivent sur la sortie d'erreur. La garde des
+/// Paramètres les ferme à la fin, essai en échec compris.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn parametres_reduits_restent_refuses() {
@@ -483,8 +487,12 @@ fn parametres_reduits_restent_refuses() {
     });
     let parametres = lus.expect("le runner n'a pas ouvert les Paramètres en 15 s");
     let chevrons = format!("<{}>", echapper(&parametres.titre));
+    let mut regle = "";
+    sonder(DELAI, || {
+        regle = parametres.regle();
+        regle != REGLE_ENFANT
+    });
     let reduit = parametres.est_reduit();
-    let regle = parametres.regle();
     let a = pilote(
         &profil,
         &["activer", "--fenetre", "ApplicationFrameHost"],
@@ -533,22 +541,22 @@ fn parametres_reduits_restent_refuses() {
 
 /// La règle du champ de KeePassXC, sur une copie de l'application d'essai nommée `KeePassXC`,
 /// jamais sur le vrai coffre, lancée trois fois, le focus dans le mot de passe, dans la zone de
-/// texte, puis dans le champ. Chaque lancement prouve d'abord que le focus de l'automatisation est
-/// dans le champ voulu (`focus_dans`).
+/// texte, puis dans le champ. Dans chaque lancement, le témoin (`focus_dans`) prouve que le focus
+/// de l'automatisation est dans le champ voulu, avant tout `taper` et tout `touche` qui doit
+/// atteindre la garde du focus.
 ///
 /// Le focus dans le mot de passe : `capture` refuse la fenêtre, sans écrire de fichier ; `taper`
 /// refuse ; `touche` refuse `Ctrl+A`, et laisse passer `Gauche`, une touche de déplacement nue,
 /// que la page reçoit dans le champ. Le témoin des deux refus : cette flèche prouve que la frappe
 /// atteignait le champ, et elle est la seule frappe reçue ; le champ n'a rien saisi.
 ///
-/// Le focus dans la zone de texte : un texte qui porte une tabulation est refusé avant tout geste,
-/// sans une frappe ; `touche Tab` passe, hors d'un champ de mot de passe, et porte le focus dans le
+/// Le focus dans la zone de texte : un texte qui porte une tabulation est refusé, sans une
+/// frappe ; `touche Tab` passe, hors d'un champ de mot de passe, et porte le focus dans le
 /// mot de passe, où `taper` refuse alors : le focus se relit à chaque commande. Chromium sert le
 /// focus depuis la copie du navigateur, qui suit la page en différé : le `taper` qui le juge attend
 /// d'abord le `focus` que la page écrit, puis le calme.
 ///
-/// Le focus dans le champ : `taper` passe, et le champ reçoit le texte entier, chaque unité jugée
-/// sur le focus relu.
+/// Le focus dans le champ : `taper` passe, et le champ reçoit le texte entier.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn copie_keepassxc_garde_son_champ() {
@@ -591,8 +599,8 @@ fn copie_keepassxc_garde_son_champ() {
             .filter(Evenement::est_une_frappe)
             .collect();
         assert!(
-            frappes.iter().all(fleche),
-            "une autre frappe que Gauche est arrivée : {frappes:?}"
+            frappes.len() == 1 && frappes.iter().all(fleche),
+            "Gauche n'est pas la seule frappe reçue : {frappes:?}"
         );
         assert!(
             !copie.lire_evenements().iter().any(|e| e.genre == "saisie"),
