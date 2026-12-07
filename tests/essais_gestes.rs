@@ -9,24 +9,24 @@
 //! compte d'événements qui ne doivent pas venir se fait après `CALME` ; une preuve négative a son
 //! témoin, une précondition vérifiée qui la rend probante.
 //!
-//! Trois gestes et une lecture sont la première lecture que l'automatisation fait de la page,
-//! celle dont Chromium ne sert souvent qu'un arbre réduit (LE-3 du registre) : `invoquer` (un
-//! bouton, et l'élément sans Invoke, où il sort en 3), `focaliser`, `choisir` sur une case (la case,
-//! la lente et la fugace), et `defilables`. Leur essai dit donc ce que la commande fait en
-//! première lecture, sans dire si l'arbre y était réduit : aucun ne l'écrit.
-//! `defiler` n'y est pas essayé : il suit `defilables`. Un bouton radio n'offre pas son motif dans
-//! l'arbre réduit, et `choisir` y sort en 3 : l'essai du bouton radio attend d'abord que la
-//! lecture dise choisi un bouton coché au chargement. `clic` et `molette` ne lisent pas
-//! l'automatisation.
+//! Trois gestes et une lecture sont la première lecture que l'automatisation fait de la page, celle
+//! dont Chromium ne sert souvent qu'un arbre réduit (LE-3 du registre) : `invoquer` (un bouton, et
+//! l'élément sans Invoke, où il sort en 3), `focaliser`, `choisir` sur une case (la case, la lente
+//! et la fugace), et `defilables`. Leur essai dit donc ce que la commande fait en première lecture,
+//! sans dire si l'arbre y était réduit : aucun ne l'écrit. `defiler` n'y est pas essayé : il suit
+//! `defilables`. Un bouton radio n'offre pas son motif dans l'arbre réduit, et `choisir` y sort en
+//! 3 : l'essai du bouton radio attend d'abord que la lecture dise choisi un bouton coché au
+//! chargement. `clic` et `molette` ne lisent pas l'automatisation.
 //!
 //! Chaque essai du pointeur commence par `exiger_96_dpi` : ses points sont des positions CSS de la
 //! page, et ses comparaisons lisent la zone cliente depuis le processus des essais, qui n'est pas
 //! sensible au DPI. `clic_clique_au_point` pose sa fenêtre en (100, 100) ; les autres essais qui
 //! visent le bouton « Cible » ou la roulette la posent en `AILLEURS`, assez loin pour que le
 //! pointeur laissé par cet essai ne soit pas sur leur bouton « Cible ». Une application qui vient
-//! de naître reste parfois sous une autre fenêtre (LE-4 du registre) : les deux essais dont le
-//! témoin ou la preuve en dépend, celui du bord et celui de la molette, la mettent d'abord au
-//! premier plan par `pilote activer`, puis exigent qu'elle soit la fenêtre sous leur point.
+//! de naître reste parfois sous une autre fenêtre (LE-4 du registre) : l'essai du bord, dont le
+//! témoin en dépend, la met d'abord au premier plan par `pilote activer`, puis exige qu'elle soit
+//! la fenêtre sous son point. L'essai de la molette fait de même, sans que la cause de sa molette
+//! perdue soit établie : `molette`, sorti en 0, avait lui-même jugé la fenêtre sous le point.
 
 #![cfg(windows)]
 
@@ -62,7 +62,8 @@ const PLACE: [&str; 4] = ["--position", "100,100", "--taille", "800,600"];
 /// laisse au centre du sien n'est pas sur celui de cette fenêtre, et le premier clic qui suit, le
 /// `--droit` de `clic_droit_et_double`, ne toucherait pas la cible s'il pressait sans déplacer le
 /// pointeur. Les clics suivants partent d'un pointeur déjà sur elle : le déplacement au pixel visé,
-/// seuls `clic_clique_au_point` et `clic_au_bord_du_bureau_virtuel` le prouvent.
+/// seuls `clic_clique_au_point` et `clic_au_bord_du_bureau_virtuel` le prouvent pour `clic`, et
+/// `molette_defile_la_roulette` pour `molette`.
 const AILLEURS: [&str; 4] = ["--position", "180,60", "--taille", "800,600"];
 
 /// Le centre du bouton « Cible », que la page pose en (300, 200), large de 100 et haut de 50, dans
@@ -209,7 +210,9 @@ fn exiger_la_fenetre_au_point(ecran: (i32, i32), attendue: &Appli, raison: &str)
 
 /// Met l'application au premier plan par `pilote activer`, avant un témoin qui juge sa place à
 /// l'écran : une application qui vient de naître reste parfois sous une autre fenêtre (LE-4 du
-/// registre), et le geste du pointeur, qui l'active lui-même, ne vient qu'après ce témoin.
+/// registre), et le geste du pointeur, qui l'active lui-même, ne vient qu'après ce témoin. L'essai
+/// qui l'appelle n'éprouve donc plus l'activation que son geste ferait lui-même : pour `molette`,
+/// aucun essai de bout en bout ne l'éprouve tant que LE-4 est ouvert.
 fn mettre_devant(profil: &Profil) {
     let a = viser(profil, "activer", &[]);
     assert_eq!(a.code, 0, "{}", a.message());
@@ -696,10 +699,14 @@ fn molette_defile_la_roulette() {
         "molette",
         &avec(&SUR_LA_ROULETTE, &["--crans", "-3"]),
     ));
-    assert_eq!(
-        position_du_pointeur(),
-        roulette,
-        "le pointeur, parti de {avant:?}, n'est pas sur la roulette"
+    let mut apres = position_du_pointeur();
+    let la = sonder(DELAI, || {
+        apres = position_du_pointeur();
+        apres == roulette
+    });
+    assert!(
+        la,
+        "le pointeur, parti de {avant:?}, est en {apres:?}, pas sur la roulette"
     );
     let descendue = sonder(DELAI, || {
         dernier_defilement(&appli, "roulette").is_some_and(|v| v > 0)

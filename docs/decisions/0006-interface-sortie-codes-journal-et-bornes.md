@@ -661,8 +661,8 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `choisir` coche une case décochée, et ne touche pas à une case cochée ; il sort en 0, sans la
   rebasculer, sur une case qui ne se coche que 300 ms après son clic (que la sonde attende, le
   domaine seul le prouve) ; il choisit un bouton radio, et, des trois boutons « Toutes » de la
-  page, tous trois vidés d'abord, celui du groupe que `--dans` nomme, et lui seul : celui du
-  milieu, puis le dernier ; une case que son clic retire de la page sort en 2 ; `defiler --a 100`
+  page, tous trois vidés d'abord, celui du groupe que `--dans` nomme : celui du milieu, et lui
+  seul, puis le dernier ; une case que son clic retire de la page sort en 2 ; `defiler --a 100`
   mène le cadre en bas sans lui donner le focus, qu'il peut prendre. `invoquer`, `focaliser` et
   `choisir` sur une case y sont la première lecture de la page ; `defiler` ne l'est pas, qui suit
   `defilables`, ni le choix du bouton radio : dans l'arbre réduit que cette première lecture rend
