@@ -735,6 +735,9 @@ fn executer(mut commande: Command, entree: Option<&[u8]>) -> Sortie {
 /// `SetTokenInformation(TokenIntegrityLevel)`.
 const SE_GROUP_INTEGRITY: u32 = 0x20;
 
+/// Le journal de `pilote`, sous la racine d'un profil.
+pub const JOURNAL: &str = r"AppData\Local\pilote\journal.tsv";
+
 /// Le niveau d'intégrité haut, celui des essais sur le runner : le dernier sous-identifiant de
 /// S-1-16-12288.
 pub const NIVEAU_HAUT: u32 = 0x3000;
@@ -1152,7 +1155,7 @@ pub fn pilote_restreint(profil: &Profil, args: &[&str], jeton: Jeton) -> Sortie 
              erreur : {:?} ; journal : {:?}",
             fs::read_to_string(&chemin_sortie),
             fs::read_to_string(&chemin_erreur),
-            fs::read_to_string(profil.racine.join(r"AppData\Local\pilote\journal.tsv"))
+            fs::read_to_string(profil.racine.join(JOURNAL))
         );
     }
     let duree = debut.elapsed();

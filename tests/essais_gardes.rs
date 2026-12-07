@@ -14,6 +14,7 @@ use commun::Appli;
 use commun::CALME;
 use commun::DELAI;
 use commun::Evenement;
+use commun::JOURNAL;
 use commun::Jeton;
 use commun::NIVEAU_HAUT;
 use commun::Profil;
@@ -69,9 +70,6 @@ const DEPLACEMENT_SEUL: &str = "KeePassXC : seules les touches de déplacement p
 
 /// Le refus d'une fenêtre dont le niveau d'intégrité dépasse celui de `pilote`.
 const PLUS_ELEVEE: &str = "fenêtre plus élevée que pilote";
-
-/// Le journal de `pilote`, sous la racine d'un profil.
-const JOURNAL: &str = r"AppData\Local\pilote\journal.tsv";
 
 /// Vrai si la sortie de `fenetres` donne `premier-plan=oui` à la ligne du processus `processus`.
 fn premier_plan_a(fenetres: &Sortie, processus: &str) -> bool {
@@ -712,12 +710,13 @@ fn pilote_restreint_lit_les_fenetres() {
 /// Le refus d'une fenêtre plus élevée que `pilote` (ADR-0005, « Le niveau d'intégrité se juge par
 /// comparaison »), `pilote` lancé sous `jeton`, au niveau moyen, contre l'application d'essai, qui
 /// tient du runner le niveau haut : `touche` sort en 1, « fenêtre plus élevée que pilote », sans
-/// rien sur sa sortie, et le journal du profil garde la ligne du refus. C'est ce code, ce message
-/// et cette ligne qui prouvent la garde. Aucune frappe n'arrive, mais ce fait ne la prouve pas :
-/// Windows écarte de lui-même, sans erreur, l'envoi d'un processus du niveau moyen vers une
-/// fenêtre du niveau haut. Deux témoins : le niveau de l'application se lit haut avant le geste ;
-/// après le refus, la même touche, de `pilote` au niveau des essais, arrive à l'application, dont
-/// les événements disent donc les frappes, et qui se pilote : le refus tient au jeton de `pilote`.
+/// rien sur sa sortie, et le journal du profil garde la ligne du refus. C'est ce code, ce message,
+/// cette sortie vide et cette ligne qui prouvent la garde. Aucune frappe n'arrive, mais ce fait ne
+/// la prouve pas : Windows écarte de lui-même, sans erreur, l'envoi d'un processus du niveau moyen
+/// vers une fenêtre du niveau haut. Deux témoins : le niveau de l'application se lit haut avant le
+/// geste ; après le refus, la même touche, de `pilote` au niveau des essais, arrive à
+/// l'application, dont les événements disent donc les frappes, et qui se pilote : le refus tient au
+/// jeton de `pilote`.
 fn refuser_une_fenetre_plus_elevee(nom: &str, jeton: Jeton) {
     let appli = lancer_appli("appli-essai", &[]);
     let niveau = niveau_du_processus(appli.pid);
