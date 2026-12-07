@@ -1093,10 +1093,11 @@ impl Parametres {
         unsafe { IsIconic(self.cadre) }.as_bool()
     }
 
-    /// La règle de la liste de refus qui juge le cadre, lue maintenant, dans l'ordre où `pilote`
-    /// les juge (`refus::fenetre_refusee`) : « enfant SystemSettings », « AUMID des Paramètres »
-    /// ou « ni enfant ni AUMID lisibles », les trois de `REGLES_QUI_REFUSENT` ; sinon « AUMID d'une
-    /// autre application » ou « enfant d'un autre processus, sans AUMID », qui ne refusent pas.
+    /// La règle de la liste de refus que cette lecture désigne pour le cadre, faite maintenant,
+    /// dans l'ordre où `pilote` les juge (`refus::fenetre_refusee`) : « enfant SystemSettings »,
+    /// « AUMID des Paramètres » ou « ni enfant ni AUMID lisibles », les trois de
+    /// `REGLES_QUI_REFUSENT` ; sinon « AUMID d'une autre application » ou « enfant d'un autre
+    /// processus, sans AUMID », qui ne refusent pas.
     /// Les enfants sont ceux qu'un autre processus que celui du cadre porte, et qui se lisent dans
     /// l'instantané des processus ; l'AUMID se lit sur un fil neuf en STA, comme `pilote` le lit
     /// (ADR-0005, « Ce que la tranche 2 précise ou change », COM en MTA). Ce n'est pas tout

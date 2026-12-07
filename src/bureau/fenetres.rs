@@ -92,13 +92,13 @@ pub fn fenetres() -> Result<Vec<FenetreLue>, ErreurSysteme> {
 /// Les AUMID des fenêtres `hwnds`, dans leur ordre, lus ensemble sur un seul fil neuf, initialisé
 /// en STA (ADR-0005, « Ce que la tranche 2 précise ou change ») : le fil de la commande est en MTA,
 /// et la documentation de `SHGetPropertyStoreForWindow` ne dit pas sa lecture sous lui ; en STA,
-/// c'est celle des essais, qui la lisent dans un processus en STA, si bien que l'essai des
-/// Paramètres dit ce que lit `pilote`. Un fil par énumération, et non par fenêtre, garde le coût
-/// d'une commande. Le fil reçoit les identifiants des fenêtres, des entiers, puisqu'un `HWND`
-/// n'est pas `Send`. Un AUMID illisible vaut `None`, que le domaine juge ; un fil qui ne naît
-/// pas, qui panique, ou dont l'initialisation en STA échoue, rend `None` pour chaque fenêtre,
-/// sans aucune lecture et sans que la panique traverse `join` : sans STA, le fil appartiendrait au
-/// MTA implicite du processus, la lecture que la règle écarte.
+/// c'est celle de l'essai des Paramètres, qui lit de même l'AUMID du cadre sur un fil neuf en STA
+/// avant de juger, si bien qu'il dit ce que lit `pilote`. Un fil par énumération, et non par
+/// fenêtre, garde le coût d'une commande. Le fil reçoit les identifiants des fenêtres, des
+/// entiers, puisqu'un `HWND` n'est pas `Send`. Un AUMID illisible vaut `None`, que le domaine
+/// juge ; un fil qui ne naît pas, qui panique, ou dont l'initialisation en STA échoue, rend `None`
+/// pour chaque fenêtre, sans aucune lecture et sans que la panique traverse `join` : sans STA, le
+/// fil appartiendrait au MTA implicite du processus, la lecture que la règle écarte.
 fn aumids(hwnds: &[HWND]) -> Vec<Option<String>> {
     let ids: Vec<IdFenetre> = hwnds.iter().copied().map(id_de).collect();
     let nombre = ids.len();

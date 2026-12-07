@@ -568,13 +568,12 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
   (`COINIT_APARTMENTTHREADED`), puis `CoUninitialize` et `join` : leur lecture ne dépend pas du
   modèle du fil principal, que la documentation de `SHGetPropertyStoreForWindow` ne dit pas, et
   c'est celle de l'essai des Paramètres, qui lit de même l'AUMID du cadre sur un fil neuf en STA
-  avant de juger, si bien qu'il dit ce que lit `pilote`. Un fil par énumération, et non par
-  fenêtre, garde le coût d'une commande. Un fil qui ne naît pas, qui panique, ou dont
-  l'initialisation en STA échoue,
-  rend `None` pour chaque fenêtre, sans aucune lecture (sans STA, il lirait sous le MTA implicite
-  du processus) et sans que la panique sorte du fil, et une lecture ratée `None` pour la sienne :
-  le domaine refuse le cadre sans AUMID dont aucun enfant d'un autre processus ne se lit (« La
-  liste de refus »).
+  avant de juger, si bien qu'il dit ce que lit `pilote`. Un fil par énumération, et non par fenêtre,
+  garde le coût d'une commande. Un fil qui ne naît pas, qui panique, ou dont l'initialisation en STA
+  échoue, rend `None` pour chaque fenêtre, sans aucune lecture (sans STA, il lirait sous le MTA
+  implicite du processus) et sans que la panique sorte du fil, et une lecture ratée `None` pour la
+  sienne : le domaine refuse le cadre sans AUMID dont aucun enfant d'un autre processus ne se lit
+  (« La liste de refus »).
 - Limite : faute d'une autre application du Store sur le runner, aucun essai ne prouve qu'un AUMID
   d'une autre application se lit ; un AUMID perdu ne refuserait à tort que le cadre réduit d'une
   telle application.
