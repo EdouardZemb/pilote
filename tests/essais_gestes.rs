@@ -11,18 +11,22 @@
 //!
 //! Trois gestes et une lecture sont la première lecture que l'automatisation fait de la page,
 //! celle dont Chromium ne sert souvent qu'un arbre réduit (LE-3 du registre) : `invoquer` (un
-//! bouton, et l'élément sans Invoke, qu'il refuse), `focaliser`, `choisir` sur une case (la case,
+//! bouton, et l'élément sans Invoke, où il sort en 3), `focaliser`, `choisir` sur une case (la case,
 //! la lente et la fugace), et `defilables`. Leur essai dit donc ce que la commande fait en
 //! première lecture, sans dire si l'arbre y était réduit : aucun ne l'écrit.
 //! `defiler` n'y est pas essayé : il suit `defilables`. Un bouton radio n'offre pas son motif dans
-//! l'arbre réduit, et `choisir` y sort en 3 : l'essai du bouton radio attend d'abord l'arbre
-//! complet. `clic` et `molette` ne lisent pas l'automatisation.
+//! l'arbre réduit, et `choisir` y sort en 3 : l'essai du bouton radio attend d'abord que la
+//! lecture dise choisi un bouton coché au chargement. `clic` et `molette` ne lisent pas
+//! l'automatisation.
 //!
 //! Chaque essai du pointeur commence par `exiger_96_dpi` : ses points sont des positions CSS de la
 //! page, et ses comparaisons lisent la zone cliente depuis le processus des essais, qui n'est pas
 //! sensible au DPI. `clic_clique_au_point` pose sa fenêtre en (100, 100) ; les autres essais qui
 //! visent le bouton « Cible » ou la roulette la posent en `AILLEURS`, assez loin pour que le
-//! pointeur laissé par cet essai ne soit pas sur leur bouton « Cible ».
+//! pointeur laissé par cet essai ne soit pas sur leur bouton « Cible ». Une application qui vient
+//! de naître reste parfois sous une autre fenêtre (LE-4 du registre) : les deux essais dont le
+//! témoin ou la preuve en dépend, celui du bord et celui de la molette, la mettent d'abord au
+//! premier plan par `pilote activer`, puis exigent qu'elle soit la fenêtre sous leur point.
 
 #![cfg(windows)]
 
@@ -52,12 +56,13 @@ const APPLI: &str = "appli-essai";
 /// La place de la fenêtre de `clic_clique_au_point`, et sa zone cliente de 800 × 600.
 const PLACE: [&str; 4] = ["--position", "100,100", "--taille", "800,600"];
 
-/// La place de la fenêtre des autres essais qui visent un point de la page : la même zone cliente,
-/// ailleurs à l'écran. L'écart à `PLACE`, 80 vers la droite et 40 vers le haut, dépasse la moitié
-/// du bouton « Cible », de 100 × 50 : le pointeur que `clic_clique_au_point` laisse au centre du
-/// sien n'est pas sur celui de cette fenêtre, et le premier clic qui y presserait sans déplacer le
-/// pointeur ne toucherait pas la cible. Les clics suivants partent d'un pointeur déjà sur elle :
-/// le déplacement, seuls `clic_clique_au_point` et `clic_au_bord_du_bureau_virtuel` le prouvent.
+/// La place de la fenêtre des autres essais qui visent le bouton « Cible » ou la roulette : la même
+/// zone cliente, ailleurs à l'écran. L'écart à `PLACE`, 80 vers la droite et 40 vers le haut,
+/// dépasse la moitié du bouton « Cible », de 100 × 50 : le pointeur que `clic_clique_au_point`
+/// laisse au centre du sien n'est pas sur celui de cette fenêtre, et le premier clic qui suit, le
+/// `--droit` de `clic_droit_et_double`, ne toucherait pas la cible s'il pressait sans déplacer le
+/// pointeur. Les clics suivants partent d'un pointeur déjà sur elle : le déplacement au pixel visé,
+/// seuls `clic_clique_au_point` et `clic_au_bord_du_bureau_virtuel` le prouvent.
 const AILLEURS: [&str; 4] = ["--position", "180,60", "--taille", "800,600"];
 
 /// Le centre du bouton « Cible », que la page pose en (300, 200), large de 100 et haut de 50, dans
@@ -67,8 +72,11 @@ const CIBLE: (i32, i32) = (350, 225);
 /// Le point `CIBLE`, en options de `clic`.
 const SUR_LA_CIBLE: [&str; 4] = ["--x", "350", "--y", "225"];
 
-/// Le centre de la roulette, que la page pose en (300, 300), large de 200 et haute de 100, en
-/// options de `molette`.
+/// Le centre de la roulette, que la page pose en (300, 300), large de 200 et haute de 100, dans la
+/// zone cliente.
+const ROULETTE: (i32, i32) = (400, 350);
+
+/// Le point `ROULETTE`, en options de `molette`.
 const SUR_LA_ROULETTE: [&str; 4] = ["--x", "400", "--y", "350"];
 
 /// Le refus d'un point de la zone cliente qu'une autre fenêtre recouvre.
@@ -199,6 +207,14 @@ fn exiger_la_fenetre_au_point(ecran: (i32, i32), attendue: &Appli, raison: &str)
     );
 }
 
+/// Met l'application au premier plan par `pilote activer`, avant un témoin qui juge sa place à
+/// l'écran : une application qui vient de naître reste parfois sous une autre fenêtre (LE-4 du
+/// registre), et le geste du pointeur, qui l'active lui-même, ne vient qu'après ce témoin.
+fn mettre_devant(profil: &Profil) {
+    let a = viser(profil, "activer", &[]);
+    assert_eq!(a.code, 0, "{}", a.message());
+}
+
 /// `invoquer` clique le bouton que le sélecteur désigne : la page en écrit le `clic`. Le témoin :
 /// elle n'en avait écrit aucun avant.
 #[ignore = "il pilote le bureau : la CI le lance"]
@@ -278,7 +294,7 @@ fn choisir_coche_une_case() {
 /// La page n'a reçu qu'un clic et n'a écrit qu'un `change` ; une seconde bascule en donnerait deux
 /// de chaque. Que la sonde attende l'état, c'est le domaine qui le prouve
 /// (`choisir_attend_l_etat_avant_de_rebasculer`) : ici, la durée du geste s'écrit sans se juger,
-/// un `choisir` qui n'attend pas ce délai, celui de la case fugace, durant déjà de 230 à 382 ms
+/// un `choisir` qui n'attend pas ce délai, celui de la case fugace, durant déjà de 200 à 400 ms
 /// sur le runner.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
@@ -317,6 +333,8 @@ fn choisir_le_bouton_radio(profil: &Profil, nom: &str, groupe: &str) -> Sortie {
 /// et lui seul. Les témoins : l'essai a d'abord vidé les trois, en choisissant un autre bouton de
 /// chaque groupe, et la lecture n'en dit plus aucun choisi ; un `choisir` sourd à `--dans`, qu'il
 /// prenne le premier ou le dernier des trois, ferait donc écrire le `change` d'un autre « Toutes ».
+/// Puis `--dans Forme` choisit le dernier : un `choisir` qui prendrait toujours le deuxième
+/// viserait cette fois un bouton déjà choisi, qui ne reçoit rien.
 ///
 /// Le geste ne vient pas en première lecture : Chromium n'y sert souvent qu'un arbre réduit, où un
 /// bouton radio n'offre pas SelectionItem, et `choisir` y sort en 3, « l'élément n'offre ni Toggle
@@ -383,6 +401,15 @@ fn choisir_un_bouton_radio_par_dans() {
             appli.lignes()
         );
     }
+    exiger_le_geste(&choisir_le_bouton_radio(&profil, "Toutes", "Forme"));
+    let change = attendre_un(&appli, "change", "forme-toutes");
+    assert_eq!(change.etat, "true", "{:?}", appli.lignes());
+    thread::sleep(CALME);
+    assert!(
+        recus(&appli, "change", "couleur-toutes").is_empty(),
+        "{:?}",
+        appli.lignes()
+    );
 }
 
 /// `focaliser` porte le focus sur l'élément : la page en écrit le `focus`, et `focus` le rend. Le
@@ -478,8 +505,8 @@ fn clic_clique_au_point() {
 /// pixel avant dirait que Windows lit les coordonnées à l'échelle de 65 535 sur `étendue − 1`. La
 /// fenêtre, de 400 × 300 et d'une seule couleur, se pose pour que ce point tombe vers le milieu de
 /// sa zone cliente, quelle que soit l'épaisseur de son cadre : elle déborde le bureau. Les
-/// témoins : le point est dans la zone cliente, la fenêtre de l'application est bien dessous, et le
-/// pointeur n'y était pas avant.
+/// témoins : le point est dans la zone cliente, la fenêtre de l'application, mise au premier plan,
+/// est bien dessous, et le pointeur n'y était pas avant.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn clic_au_bord_du_bureau_virtuel() {
@@ -503,6 +530,7 @@ fn clic_au_bord_du_bureau_virtuel() {
     exiger_96_dpi(&appli);
     let profil = Profil::neuf("clic-au-bord");
     let point = dans_la_zone(&appli, bord);
+    mettre_devant(&profil);
     exiger_la_fenetre_au_point(
         bord,
         &appli,
@@ -639,23 +667,40 @@ fn clic_hors_de_la_zone_cliente_sort_en_1() {
 }
 
 /// `molette` défile ce qui est sous le point : trois crans vers le bas font descendre la roulette,
-/// trois crans vers le haut la ramènent en haut. Un cran négatif tourne vers le bas.
+/// trois crans vers le haut la ramènent en haut. Un cran négatif tourne vers le bas. Les témoins :
+/// l'application, mise au premier plan, est la fenêtre sous le centre de la roulette, qui n'a pas
+/// encore défilé ; et le pointeur, qui n'y était pas, y est après le geste.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn molette_defile_la_roulette() {
     let appli = lancer_appli(APPLI, &AILLEURS);
     exiger_96_dpi(&appli);
     let profil = Profil::neuf("molette");
+    let (zx, zy, _, _) = zone_cliente(&appli);
+    let roulette = (zx + ROULETTE.0, zy + ROULETTE.1);
+    mettre_devant(&profil);
+    exiger_la_fenetre_au_point(roulette, &appli, "une autre fenêtre couvre la roulette");
     assert!(
         dernier_defilement(&appli, "roulette").is_none(),
         "{:?}",
         appli.lignes()
+    );
+    let avant = position_du_pointeur();
+    eprintln!("la roulette en {roulette:?}, pointeur avant {avant:?}");
+    assert!(
+        avant != roulette,
+        "le pointeur est déjà sur le point visé, {roulette:?} : l'essai ne prouverait rien"
     );
     exiger_le_geste(&viser(
         &profil,
         "molette",
         &avec(&SUR_LA_ROULETTE, &["--crans", "-3"]),
     ));
+    assert_eq!(
+        position_du_pointeur(),
+        roulette,
+        "le pointeur, parti de {avant:?}, n'est pas sur la roulette"
+    );
     let descendue = sonder(DELAI, || {
         dernier_defilement(&appli, "roulette").is_some_and(|v| v > 0)
     });

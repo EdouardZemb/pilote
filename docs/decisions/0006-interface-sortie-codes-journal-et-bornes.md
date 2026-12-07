@@ -618,8 +618,8 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   sans rien sur la sortie d'erreur ; `trouver --attendre` rend un bouton qui arrive une seconde
   après ; `valeur --egale` accepte la valeur tapée, et une autre valeur sort en 2. Sur le runner,
   le document n'est pas vide à la première lecture : la sonde n'y joue pas, et le domaine seul la
-  tient. Cette première lecture rend un arbre réduit, que la suivante complète, et qu'aucune
-  règle n'attend encore (LE-3 du registre).
+  tient. Cette première lecture rend souvent un arbre réduit, que la suivante complète, et
+  qu'aucune règle n'attend encore (LE-3 du registre).
 - **Les codes et les messages des lectures** (« Les codes de sortie », « Les messages ») :
   `src/domaine/lectures.rs`, `focus_hors_de_la_fenetre_visee_sort_en_1`,
   `valeur_refuse_un_mot_de_passe_meme_avec_egale`, `focus_avec_selecteur_et_attente`,
@@ -661,13 +661,14 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   `choisir` coche une case décochée, et ne touche pas à une case cochée ; il sort en 0, sans la
   rebasculer, sur une case qui ne se coche que 300 ms après son clic (que la sonde attende, le
   domaine seul le prouve) ; il choisit un bouton radio, et, des trois boutons « Toutes » de la
-  page, tous trois vidés d'abord, celui du groupe du milieu, que `--dans` nomme, et lui seul ; une
-  case que son clic retire de la page sort en 2 ; `defiler --a 100` mène le cadre en bas sans lui
-  donner le focus, qu'il peut prendre. `invoquer`, `focaliser` et `choisir` sur une case y sont la première lecture
-  de la page ; `defiler` ne l'est pas, qui suit `defilables`, ni le choix du bouton radio : dans
-  l'arbre réduit que cette première lecture rend souvent, sans le rendre toujours, un bouton radio
-  n'offre pas SelectionItem, `choisir` y sort en 3, et l'essai attend d'abord que la lecture dise
-  choisi le bouton coché au chargement (LE-3 du registre).
+  page, tous trois vidés d'abord, celui du groupe que `--dans` nomme, et lui seul : celui du
+  milieu, puis le dernier ; une case que son clic retire de la page sort en 2 ; `defiler --a 100`
+  mène le cadre en bas sans lui donner le focus, qu'il peut prendre. `invoquer`, `focaliser` et
+  `choisir` sur une case y sont la première lecture de la page ; `defiler` ne l'est pas, qui suit
+  `defilables`, ni le choix du bouton radio : dans l'arbre réduit que cette première lecture rend
+  souvent, sans le rendre toujours, un bouton radio n'offre pas SelectionItem, `choisir` y sort en
+  3, et l'essai attend d'abord que la lecture dise choisi le bouton coché au chargement (LE-3 du
+  registre).
 - **Les codes et les messages des gestes de l'automatisation** (« Les codes de sortie », « Les
   messages ») : `src/domaine/automatisation.rs`, `premier_plan_perdu_avant_le_geste`,
   `seconde_bascule_rejuge_le_premier_plan`, `invoquer_un_element_sans_le_geste_sort_en_3`,

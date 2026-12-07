@@ -11,7 +11,7 @@
 //! négative a son témoin : une précondition vérifiée, qui la rend probante.
 //!
 //! La première lecture d'une application la trouve aussi incomplète : sur le runner, Chromium ne
-//! sert d'abord qu'un arbre réduit, sans le choix d'un bouton radio ni un paragraphe vide, et la
+//! sert souvent d'abord qu'un arbre réduit, sans le choix d'un bouton radio ni un paragraphe vide, et la
 //! lecture suivante le rend complet (LE-3 du registre). Un essai qui compare deux arbres lit donc
 //! le premier une fois posé (`arbre_pose`), et `lecture_sonde_un_document_vide` écrit ce qui
 //! sépare la première lecture de l'arbre posé.
@@ -159,7 +159,7 @@ fn lire_l_arbre(profil: &Profil) -> Vec<String> {
 }
 
 /// L'arbre de l'application une fois posé, pour le comparer à un arbre lu plus tard. Chromium ne
-/// sert à la première lecture qu'un arbre réduit, qu'il complète ensuite : une lecture qui attend
+/// sert souvent à la première lecture qu'un arbre réduit, qu'il complète ensuite : une lecture qui attend
 /// le paragraphe vide `annonce`, que seul l'arbre complet porte, précède donc l'arbre rendu. Le
 /// témoin : deux lectures séparées d'un calme rendent le même arbre, sinon la comparaison qui suit
 /// ne prouverait rien.
