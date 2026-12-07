@@ -10,9 +10,10 @@
 //! témoin, une précondition vérifiée qui la rend probante.
 //!
 //! Trois gestes et une lecture sont la première lecture que l'automatisation fait de la page,
-//! celle dont Chromium ne sert qu'un arbre réduit (LE-3 du registre) : `invoquer` (un bouton, et
-//! l'élément sans Invoke, qu'il refuse), `focaliser`, `choisir` sur une case (la case, la lente et
-//! la fugace), et `defilables`. Leur essai dit donc ce que la commande fait sur cet arbre.
+//! celle dont Chromium ne sert souvent qu'un arbre réduit (LE-3 du registre) : `invoquer` (un
+//! bouton, et l'élément sans Invoke, qu'il refuse), `focaliser`, `choisir` sur une case (la case,
+//! la lente et la fugace), et `defilables`. Leur essai dit donc ce que la commande fait en
+//! première lecture, sans dire si l'arbre y était réduit : aucun ne l'écrit.
 //! `defiler` n'y est pas essayé : il suit `defilables`. Un bouton radio n'offre pas son motif dans
 //! l'arbre réduit, et `choisir` y sort en 3 : l'essai du bouton radio attend d'abord l'arbre
 //! complet. `clic` et `molette` ne lisent pas l'automatisation.
@@ -317,7 +318,7 @@ fn choisir_le_bouton_radio(profil: &Profil, nom: &str, groupe: &str) -> Sortie {
 /// chaque groupe, et la lecture n'en dit plus aucun choisi ; un `choisir` sourd à `--dans`, qu'il
 /// prenne le premier ou le dernier des trois, ferait donc écrire le `change` d'un autre « Toutes ».
 ///
-/// Le geste ne vient pas en première lecture : Chromium ne sert d'abord qu'un arbre réduit, où un
+/// Le geste ne vient pas en première lecture : Chromium n'y sert souvent qu'un arbre réduit, où un
 /// bouton radio n'offre pas SelectionItem, et `choisir` y sort en 3, « l'élément n'offre ni Toggle
 /// ni SelectionItem », sans rien envoyer à la page (LE-3 du registre). L'essai attend donc que la
 /// lecture dise choisi le bouton « Toutes » de « Forme », coché au chargement : c'est le témoin que

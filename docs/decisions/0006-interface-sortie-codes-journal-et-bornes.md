@@ -665,9 +665,9 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   case que son clic retire de la page sort en 2 ; `defiler --a 100` mène le cadre en bas sans lui
   donner le focus, qu'il peut prendre. `invoquer`, `focaliser` et `choisir` sur une case y sont la première lecture
   de la page ; `defiler` ne l'est pas, qui suit `defilables`, ni le choix du bouton radio : dans
-  l'arbre réduit de cette première lecture, un bouton radio n'offre pas SelectionItem, `choisir` y
-  sort en 3, et l'essai attend d'abord que la lecture dise choisi le bouton coché au chargement
-  (LE-3 du registre).
+  l'arbre réduit que cette première lecture rend souvent, sans le rendre toujours, un bouton radio
+  n'offre pas SelectionItem, `choisir` y sort en 3, et l'essai attend d'abord que la lecture dise
+  choisi le bouton coché au chargement (LE-3 du registre).
 - **Les codes et les messages des gestes de l'automatisation** (« Les codes de sortie », « Les
   messages ») : `src/domaine/automatisation.rs`, `premier_plan_perdu_avant_le_geste`,
   `seconde_bascule_rejuge_le_premier_plan`, `invoquer_un_element_sans_le_geste_sort_en_3`,
