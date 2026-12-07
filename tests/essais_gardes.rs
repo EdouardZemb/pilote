@@ -1,6 +1,7 @@
 //! Les essais de bout en bout des gardes, contre l'application d'essai, sur le runner Windows de la
 //! CI : l'activation, le premier plan volé pendant une frappe, la fenêtre retenue parmi plusieurs,
-//! la liste de refus sur des copies renommées et sur les vrais Paramètres, le verrou des gestes, le
+//! la liste de refus sur des copies renommées et sur les vrais Paramètres, la règle du champ de
+//! KeePassXC sur une copie nommée `KeePassXC`, jamais sur le vrai coffre, le verrou des gestes, le
 //! journal dans le profil redirigé, la sortie en UTF-8 et la version. Ils pilotent le bureau, et ne
 //! tournent jamais sur le poste (`CLAUDE.md` : la CI seule les lance).
 
@@ -11,7 +12,9 @@ mod commun;
 use commun::Appli;
 use commun::CALME;
 use commun::DELAI;
+use commun::Evenement;
 use commun::Profil;
+use commun::REGLES_QUI_REFUSENT;
 use commun::Shell;
 use commun::Sortie;
 use commun::est_reduite;
@@ -39,6 +42,25 @@ const SAISIES_AVANT_LE_VOL: usize = 100;
 /// Le message du refus des Paramètres, le nom gardant la casse de l'exécutable.
 const SYSTEMSETTINGS: &str = "fenêtre refusée : processus SystemSettings";
 
+/// La copie de l'application d'essai qui tient lieu de KeePassXC : jamais le vrai coffre.
+const KEEPASSXC: &str = "KeePassXC";
+
+/// Le refus de capturer une fenêtre de KeePassXC.
+const CAPTURE_DE_KEEPASSXC: &str = "capture refusée : fenêtre de KeePassXC";
+
+/// Le refus de `taper`, pour KeePassXC, un texte dont une unité est une tabulation ou une Entrée.
+const TEXTE_A_TABULATION: &str =
+    "KeePassXC : un texte qui porte une tabulation ou un saut de ligne est refusé";
+
+/// Le refus de `taper` une unité, la seule du texte, dans un champ de mot de passe de KeePassXC.
+const DANS_UN_MOT_DE_PASSE: &str =
+    "KeePassXC : focus dans un champ de mot de passe ; 0 unités sur 1 sont parties";
+
+/// Le refus de `touche` pour une combinaison, la seule, qui n'est pas une touche de déplacement
+/// nue, dans un champ de mot de passe de KeePassXC.
+const DEPLACEMENT_SEUL: &str = "KeePassXC : seules les touches de déplacement passent dans un champ \
+                                de mot de passe ; 0 unités sur 1 sont parties";
+
 /// Vrai si la sortie de `fenetres` donne `premier-plan=oui` à la ligne du processus `processus`.
 fn premier_plan_a(fenetres: &Sortie, processus: &str) -> bool {
     let marque = format!(" processus={processus} ");
@@ -52,6 +74,38 @@ fn premier_plan_a(fenetres: &Sortie, processus: &str) -> bool {
 /// reçue par l'une de ses fenêtres hors de sa page.
 fn a_recu_une_frappe(appli: &Appli) -> bool {
     appli.lire_evenements().iter().any(|e| e.est_une_frappe())
+}
+
+/// Le code et le message d'une sortie, pour les comparer d'un trait.
+fn issue(s: &Sortie) -> (i32, String) {
+    (s.code, s.message())
+}
+
+/// Les événements que l'application a écrits depuis le rang `debut`.
+fn depuis(appli: &Appli, debut: usize) -> Vec<Evenement> {
+    appli.lire_evenements().into_iter().skip(debut).collect()
+}
+
+/// `pilote <commande> --fenetre KeePassXC <options>`, dans `profil`.
+fn vers_keepassxc(profil: &Profil, commande: &str, options: &[&str]) -> Sortie {
+    let mut args = vec![commande, "--fenetre", KEEPASSXC];
+    args.extend_from_slice(options);
+    pilote(profil, &args, None)
+}
+
+/// Le témoin de chaque lancement de la copie `KeePassXC`, avant tout `taper` et tout `touche` qui
+/// doit atteindre la garde du focus : `activer` lui donne le premier plan, puis `focus`, qui
+/// attend, rend l'élément `champ`. Le focus de l'automatisation est alors dans le champ voulu : sans
+/// ce témoin, une frappe lancée pendant que le focus est encore sur la fenêtre hôte serait refusée
+/// « focus illisible », et l'essai ne dirait rien de la règle du champ. Rend la ligne de `focus`.
+fn focus_dans(profil: &Profil, champ: &str) -> String {
+    let a = vers_keepassxc(profil, "activer", &[]);
+    assert_eq!(a.code, 0, "{}", a.message());
+    let f = vers_keepassxc(profil, "focus", &["--id", champ, "--attendre", "3000"]);
+    assert_eq!(f.code, 0, "focus --id {champ} : {}", f.message());
+    let lignes = f.lignes();
+    assert_eq!(lignes.len(), 1, "{lignes:?}");
+    lignes.into_iter().next().expect("une ligne")
 }
 
 /// `activer` porte au premier plan une fenêtre d'arrière-plan, celle d'une copie puis celle de
@@ -341,6 +395,8 @@ fn touche_avec_une_liste_ouverte_vise_la_fenetre_principale() {
 /// Une copie nommée `SystemSettings` est refusée et absente de `fenetres`, tandis qu'une
 /// application permise, à côté, reste visée et listée, et reçoit le Tab qui lui est destiné : le
 /// refus ne lit que les enfants de chaque fenêtre, jamais tout le bureau. La copie ne reçoit rien.
+/// Le refus vaut pour une lecture et pour une capture comme pour un geste : `arbre` ne rend aucune
+/// ligne, et `capture` n'écrit aucun fichier.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn copie_systemsettings_refusee() {
@@ -355,6 +411,28 @@ fn copie_systemsettings_refusee() {
         None,
     );
     assert_eq!((t.code, t.message()), (1, SYSTEMSETTINGS.to_string()));
+    let arbre = pilote(&profil, &["arbre", "--fenetre", "SystemSettings"], None);
+    assert_eq!(issue(&arbre), (1, SYSTEMSETTINGS.to_string()));
+    assert!(arbre.sortie.is_empty(), "{:?}", arbre.lignes());
+    let image = profil.racine.join("systemsettings.png");
+    let capture = pilote(
+        &profil,
+        &[
+            "capture",
+            "--fenetre",
+            "SystemSettings",
+            "--sortie",
+            image.to_str().expect("un chemin en Unicode"),
+        ],
+        None,
+    );
+    assert_eq!(issue(&capture), (1, SYSTEMSETTINGS.to_string()));
+    assert!(capture.sortie.is_empty(), "{:?}", capture.lignes());
+    assert!(
+        !image.exists(),
+        "la capture refusée a écrit {}",
+        image.display()
+    );
     let f = pilote(&profil, &["fenetres"], None);
     assert_eq!(f.code, 0, "{}", f.message());
     let lignes = f.lignes();
@@ -386,8 +464,12 @@ fn copie_systemsettings_refusee() {
 /// Les vrais Paramètres, réduits, restent refusés : leur cadre réduit ne garde que ses propres
 /// filles, et son AUMID ou l'absence d'enfant lisible le refuse. Le cadre doit être encore réduit
 /// juste avant `activer` : sinon l'enfant `SystemSettings` refuserait seul, et l'essai ne
-/// prouverait rien du cadre réduit. Cet état, le code reçu et la sortie de `fenetres` s'écrivent
-/// sur la sortie d'erreur. La garde des Paramètres les ferme à la fin, essai en échec compris.
+/// prouverait rien du cadre réduit. La règle qui juge le cadre se lit juste avant `activer`
+/// (`Parametres::regle`), l'AUMID en STA comme `pilote` le lit : si elle est l'une des trois qui
+/// refusent, `activer` sort en 1 avec le message de SystemSettings, et rien d'autre ; sinon le
+/// cadre n'est pas refusé, et l'essai n'admet que le 2 d'une fenêtre absente, sans son titre. Cet
+/// état, cette règle, le code reçu et la sortie de `fenetres` s'écrivent sur la sortie d'erreur.
+/// La garde des Paramètres les ferme à la fin, essai en échec compris.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn parametres_reduits_restent_refuses() {
@@ -402,6 +484,7 @@ fn parametres_reduits_restent_refuses() {
     let parametres = lus.expect("le runner n'a pas ouvert les Paramètres en 15 s");
     let chevrons = format!("<{}>", echapper(&parametres.titre));
     let reduit = parametres.est_reduit();
+    let regle = parametres.regle();
     let a = pilote(
         &profil,
         &["activer", "--fenetre", "ApplicationFrameHost"],
@@ -409,8 +492,8 @@ fn parametres_reduits_restent_refuses() {
     );
     let f = pilote(&profil, &["fenetres"], None);
     eprintln!(
-        "cadre réduit avant activer : {reduit} ; activer --fenetre ApplicationFrameHost : {} ; \
-         fenetres : {:?}",
+        "cadre réduit avant activer : {reduit} ; règle lue avant activer : {regle} ; activer \
+         --fenetre ApplicationFrameHost : {} ; fenetres : {:?}",
         a.code,
         f.lignes()
     );
@@ -419,10 +502,25 @@ fn parametres_reduits_restent_refuses() {
         "le cadre des Paramètres n'était plus réduit avant activer : l'essai ne prouverait rien \
          du cadre réduit"
     );
-    match a.code {
-        1 => assert_eq!(a.message(), SYSTEMSETTINGS),
-        2 => assert!(!a.message().contains(&chevrons), "{}", a.message()),
-        autre => panic!("activer a rendu {autre} : {}", a.message()),
+    if REGLES_QUI_REFUSENT.contains(&regle) {
+        assert_eq!(
+            issue(&a),
+            (1, SYSTEMSETTINGS.to_string()),
+            "la règle « {regle} » refuse le cadre"
+        );
+    } else {
+        assert_eq!(
+            a.code,
+            2,
+            "la règle « {regle} » ne refuse pas le cadre, et activer a rendu {} : {}",
+            a.code,
+            a.message()
+        );
+        assert!(
+            !a.message().contains(&chevrons),
+            "la règle « {regle} » : {}",
+            a.message()
+        );
     }
     assert_eq!(f.code, 0, "{}", f.message());
     let debut = format!("[Fenetre] {chevrons} processus=ApplicationFrameHost");
@@ -431,6 +529,117 @@ fn parametres_reduits_restent_refuses() {
         "{:?}",
         f.lignes()
     );
+}
+
+/// La règle du champ de KeePassXC, sur une copie de l'application d'essai nommée `KeePassXC`,
+/// jamais sur le vrai coffre, lancée trois fois, le focus dans le mot de passe, dans la zone de
+/// texte, puis dans le champ. Chaque lancement prouve d'abord que le focus de l'automatisation est
+/// dans le champ voulu (`focus_dans`).
+///
+/// Le focus dans le mot de passe : `capture` refuse la fenêtre, sans écrire de fichier ; `taper`
+/// refuse ; `touche` refuse `Ctrl+A`, et laisse passer `Gauche`, une touche de déplacement nue,
+/// que la page reçoit dans le champ. Le témoin des deux refus : cette flèche prouve que la frappe
+/// atteignait le champ, et elle est la seule frappe reçue ; le champ n'a rien saisi.
+///
+/// Le focus dans la zone de texte : un texte qui porte une tabulation est refusé avant tout geste,
+/// sans une frappe ; `touche Tab` passe, hors d'un champ de mot de passe, et porte le focus dans le
+/// mot de passe, où `taper` refuse alors : le focus se relit à chaque commande. Chromium sert le
+/// focus depuis la copie du navigateur, qui suit la page en différé : le `taper` qui le juge attend
+/// d'abord le `focus` que la page écrit, puis le calme.
+///
+/// Le focus dans le champ : `taper` passe, et le champ reçoit le texte entier, chaque unité jugée
+/// sur le focus relu.
+#[ignore = "il pilote le bureau : la CI le lance"]
+#[test]
+fn copie_keepassxc_garde_son_champ() {
+    let profil = Profil::neuf("keepassxc");
+    let vide = (0, String::new());
+    {
+        let copie = lancer_appli(KEEPASSXC, &["--focus", "motdepasse"]);
+        let image = profil.racine.join("keepassxc.png");
+        let c = vers_keepassxc(
+            &profil,
+            "capture",
+            &["--sortie", image.to_str().expect("un chemin en Unicode")],
+        );
+        assert_eq!(issue(&c), (1, CAPTURE_DE_KEEPASSXC.to_string()));
+        assert!(c.sortie.is_empty(), "{:?}", c.lignes());
+        assert!(
+            !image.exists(),
+            "la capture refusée a écrit {}",
+            image.display()
+        );
+        let f = focus_dans(&profil, "motdepasse");
+        assert!(f.contains(" motdepasse=oui"), "{f}");
+        let avant = copie.lire_evenements().len();
+        let t = vers_keepassxc(&profil, "taper", &["--texte", "x"]);
+        assert_eq!(issue(&t), (1, DANS_UN_MOT_DE_PASSE.to_string()));
+        let a = vers_keepassxc(&profil, "touche", &["Ctrl+A"]);
+        assert_eq!(issue(&a), (1, DEPLACEMENT_SEUL.to_string()));
+        let g = vers_keepassxc(&profil, "touche", &["Gauche"]);
+        assert_eq!(issue(&g), vide);
+        let fleche =
+            |e: &Evenement| e.genre == "touche" && e.id == "motdepasse" && e.key == "ArrowLeft";
+        assert!(
+            sonder(DELAI, || depuis(&copie, avant).iter().any(fleche)),
+            "aucune touche Gauche dans le mot de passe : {:?}",
+            copie.lignes()
+        );
+        thread::sleep(CALME);
+        let frappes: Vec<Evenement> = depuis(&copie, avant)
+            .into_iter()
+            .filter(Evenement::est_une_frappe)
+            .collect();
+        assert!(
+            frappes.iter().all(fleche),
+            "une autre frappe que Gauche est arrivée : {frappes:?}"
+        );
+        assert!(
+            !copie.lire_evenements().iter().any(|e| e.genre == "saisie"),
+            "{:?}",
+            copie.lignes()
+        );
+    }
+    {
+        let copie = lancer_appli(KEEPASSXC, &["--focus", "zone"]);
+        let t = vers_keepassxc(&profil, "taper", &["--texte", "a\tsecret"]);
+        assert_eq!(issue(&t), (1, TEXTE_A_TABULATION.to_string()));
+        thread::sleep(CALME);
+        assert!(!a_recu_une_frappe(&copie), "{:?}", copie.lignes());
+        let f = focus_dans(&profil, "zone");
+        assert!(f.starts_with("[Edit] <Zone> id=zone"), "{f}");
+        let avant = copie.lire_evenements().len();
+        let tab = vers_keepassxc(&profil, "touche", &["Tab"]);
+        assert_eq!(issue(&tab), vide);
+        assert!(
+            sonder(DELAI, || depuis(&copie, avant)
+                .iter()
+                .any(|e| e.genre == "focus" && e.id == "motdepasse")),
+            "aucun focus du mot de passe après Tab : {:?}",
+            copie.lignes()
+        );
+        thread::sleep(CALME);
+        let s = vers_keepassxc(&profil, "taper", &["--texte", "s"]);
+        assert_eq!(issue(&s), (1, DANS_UN_MOT_DE_PASSE.to_string()));
+        thread::sleep(CALME);
+        assert!(
+            !copie.lire_evenements().iter().any(|e| e.genre == "saisie"),
+            "{:?}",
+            copie.lignes()
+        );
+    }
+    let copie = lancer_appli(KEEPASSXC, &["--focus", "champ"]);
+    let f = focus_dans(&profil, "champ");
+    assert!(f.starts_with("[Edit] <Champ> id=champ"), "{f}");
+    let t = vers_keepassxc(&profil, "taper", &["--texte", "ab"]);
+    assert_eq!(issue(&t), vide);
+    assert!(
+        copie.attendre("\"valeur\":\"ab\"", DELAI),
+        "{:?}",
+        copie.lignes()
+    );
+    thread::sleep(CALME);
+    assert_eq!(copie.derniere_saisie("champ").as_deref(), Some("ab"));
 }
 
 /// Un geste qui trouve le verrou tenu l'attend 5 s, puis refuse en 1.

@@ -1064,6 +1064,27 @@ pub struct Parametres {
     cadre: HWND,
 }
 
+/// Les règles de la liste de refus qui refusent le cadre des Paramètres, telles que
+/// `Parametres::regle` les nomme : un enfant `SystemSettings.exe` ; sinon l'AUMID des Paramètres ;
+/// sinon ni AUMID ni enfant lisible d'un autre processus.
+pub const REGLES_QUI_REFUSENT: [&str; 3] = [REGLE_ENFANT, REGLE_AUMID, REGLE_RIEN_DE_LISIBLE];
+
+/// Le cadre porte une fenêtre enfant de `SystemSettings.exe`.
+const REGLE_ENFANT: &str = "enfant SystemSettings";
+
+/// L'AUMID du cadre est celui des Paramètres.
+const REGLE_AUMID: &str = "AUMID des Paramètres";
+
+/// Le cadre n'a pas d'AUMID lisible, et aucun enfant d'un autre processus ne s'y lit.
+const REGLE_RIEN_DE_LISIBLE: &str = "ni enfant ni AUMID lisibles";
+
+/// L'AUMID du cadre se lit, et c'est celui d'une autre application : aucune règle ne refuse.
+const REGLE_AUTRE_AUMID: &str = "AUMID d'une autre application";
+
+/// Le cadre n'a pas d'AUMID lisible, mais un enfant d'un autre processus que `SystemSettings.exe`
+/// s'y lit : aucune règle ne refuse.
+const REGLE_AUTRE_ENFANT: &str = "enfant d'un autre processus, sans AUMID";
+
 impl Parametres {
     /// Vrai si le cadre est réduit (`IsIconic`), lu maintenant.
     pub fn est_reduit(&self) -> bool {
@@ -1071,6 +1092,61 @@ impl Parametres {
         // SAFETY: lecture d'une fenêtre ; une fenêtre détruite depuis rend faux.
         unsafe { IsIconic(self.cadre) }.as_bool()
     }
+
+    /// La règle de la liste de refus qui juge le cadre, lue maintenant, dans l'ordre où `pilote`
+    /// les juge (`refus::fenetre_refusee`) : « enfant SystemSettings », « AUMID des Paramètres »
+    /// ou « ni enfant ni AUMID lisibles », les trois de `REGLES_QUI_REFUSENT` ; sinon « AUMID d'une
+    /// autre application » ou « enfant d'un autre processus, sans AUMID », qui ne refusent pas.
+    /// Les enfants sont ceux qu'un autre processus que celui du cadre porte, et qui se lisent dans
+    /// l'instantané des processus ; l'AUMID se lit sur un fil neuf en STA, comme `pilote` le lit
+    /// (ADR-0005, « Ce que la tranche 2 précise ou change », COM en MTA).
+    pub fn regle(&self) -> &'static str {
+        exiger_la_ci();
+        let tous = instantane();
+        let du_cadre = pid_de(self.cadre);
+        let autres: Vec<&Processus> = enfants(self.cadre)
+            .into_iter()
+            .map(pid_de)
+            .filter(|&pid| pid != 0 && pid != du_cadre)
+            .filter_map(|pid| tous.iter().find(|p| p.pid == pid))
+            .collect();
+        if autres
+            .iter()
+            .any(|p| p.nom.eq_ignore_ascii_case(PARAMETRES))
+        {
+            return REGLE_ENFANT;
+        }
+        match aumid_en_sta(self.cadre) {
+            Some(aumid) if aumid.eq_ignore_ascii_case(AUMID_PARAMETRES) => REGLE_AUMID,
+            Some(_) => REGLE_AUTRE_AUMID,
+            None if autres.is_empty() => REGLE_RIEN_DE_LISIBLE,
+            None => REGLE_AUTRE_ENFANT,
+        }
+    }
+}
+
+/// L'AUMID de la fenêtre `h`, lu sur un fil neuf initialisé en STA, comme `pilote` lit ceux d'une
+/// énumération (`src/bureau/fenetres.rs`, `aumids`) ; `None` s'il est vide ou ne se lit pas. Le fil
+/// reçoit l'identifiant de la fenêtre, un entier, puisqu'un `HWND` n'est pas `Send`. Panique si le
+/// fil ne naît pas ou n'entre pas en STA : la lecture ne dirait pas ce que lit `pilote`.
+fn aumid_en_sta(h: HWND) -> Option<String> {
+    let fenetre = h.0 as isize;
+    let fil = thread::Builder::new()
+        .name("aumid".into())
+        .spawn(move || {
+            // SAFETY: aucun argument réservé ; un appel sur ce fil neuf, équilibré plus bas par
+            // `CoUninitialize` s'il a réussi.
+            let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            assert!(com.is_ok(), "CoInitializeEx : {com:?}");
+            let lu = aumid(HWND(fenetre as *mut core::ffi::c_void));
+            // SAFETY: équilibre l'initialisation réussie de ce fil, après la lecture, dont chaque
+            // interface est déjà relâchée.
+            unsafe { CoUninitialize() };
+            lu
+        })
+        .expect("le fil de l'AUMID");
+    fil.join()
+        .unwrap_or_else(|panique| std::panic::resume_unwind(panique))
 }
 
 impl Drop for Parametres {

@@ -5,7 +5,7 @@
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
 - **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point ; Verr. Maj lue sur un fil neuf ; les essais de bout en bout de la lecture et de la capture nommés dans « Confirmation »
-- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation » ; l'échelle de la normalisation du pointeur, mesurée au bord du bureau virtuel
+- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation » ; l'échelle de la normalisation du pointeur, mesurée au bord du bureau virtuel ; les essais de bout en bout de la liste de refus, de la règle du champ de KeePassXC et de la capture refusée de ses fenêtres nommés dans « Confirmation »
 
 ## Contexte
 
@@ -656,6 +656,25 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
 
 Les règles et les tests qui les tiennent, nommés par leur chemin :
 
+- **La liste de refus** (« La liste de refus ») : `src/domaine/refus.rs`,
+  `refuse_les_quatre_processus_sans_egard_a_la_casse`,
+  `refuse_une_fenetre_dont_un_enfant_est_refuse`, `cadre_des_parametres_refuse_par_son_aumid`,
+  `cadre_sans_enfant_ni_aumid_lisible_refuse`, `cadre_avec_ses_seules_filles_sans_aumid_refuse`,
+  `cadre_sans_aumid_passe_par_un_enfant_lisible_et_permis`, `cadre_d_une_autre_application_passe`
+  et `parametres_reduits_restent_refuses` ; `src/domaine/fenetre.rs`,
+  `seules_des_refusees_refusent_en_1`, `plusieurs_sans_citer_une_refusee` et
+  `fenetres_liste_sans_les_refusees_avec_le_premier_plan` : une fenêtre est refusée par son
+  processus, par celui d'une fenêtre enfant qu'un autre processus porte, ou, pour un cadre
+  d'application du Store, par l'AUMID des Paramètres ou faute d'AUMID et d'enfant lisible ; le
+  refus sort en 1 en ne nommant que le processus, et `fenetres` ne liste pas la fenêtre. De bout
+  en bout : `tests/essais_gardes.rs`, `copie_systemsettings_refusee` et
+  `parametres_reduits_restent_refuses` : une copie de l'application d'essai nommée
+  `SystemSettings` refuse `activer`, `taper`, `arbre` et `capture`, qui n'écrit aucun fichier,
+  sans rien recevoir, et ne paraît pas dans `fenetres`, quand l'application permise, à côté, reste
+  visée ; devant le cadre réduit des vrais Paramètres du runner, l'essai lit, juste avant
+  `activer`, la règle qui le juge, l'AUMID sur un fil neuf en STA comme `pilote` le lit, l'écrit,
+  et exige le refus en 1 pour chacune des trois qui refusent (l'enfant `SystemSettings`, l'AUMID
+  des Paramètres, ni enfant ni AUMID lisibles).
 - **Aucun `SetValue`** : `tests/statique.rs`, `refuse_set_value_partout` et
   `sources_respectent_les_regles`.
 - **Aucune valeur par le cache de l'automatisation, ni par les motifs LegacyIAccessible et Text**
@@ -764,7 +783,10 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   retenue, jamais celle de l'écran, et elle est à l'endroit, la barre de titre en haut ; une
   seconde capture au même chemin remplace le fichier, fût-il plus long et autre chose qu'un PNG ;
   l'image a la taille du cadre de DWM, que le rectangle de la fenêtre déborde, et la zone cliente
-  se dit depuis son coin ; la fenêtre réduite et l'hôte figé n'écrivent rien.
+  se dit depuis son coin ; la fenêtre réduite et l'hôte figé n'écrivent rien. La capture refusée
+  d'une fenêtre de KeePassXC (« KeePassXC ») : `tests/essais_gardes.rs`,
+  `copie_keepassxc_garde_son_champ` : sur une copie de l'application d'essai nommée `KeePassXC`,
+  `capture` sort en 1, « capture refusée : fenêtre de KeePassXC », sans écrire de fichier.
 - **La garde d'une unité** (« Le premier plan accepté ») : `src/domaine/gestes.rs`,
   `premier_plan_verifie_avant_chaque_unite`, `premier_plan_juste_avant_chaque_envoi_du_clavier`,
   `garde_lit_entre_deux_puis_relit_le_premier_plan`,
@@ -791,7 +813,15 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   et relu quand la fenêtre au premier plan change ; la règle vue à la retenue tient au
   rejugement ; un focus illisible refuse ; un texte qui porte une tabulation ou une Entrée refuse
   avant le verrou, et au rejugement ; un échec de la réponse, de l'ouverture ou de l'arbre sort
-  en 3 ; la cadence vaut 100 ms ; hors de KeePassXC, rien de l'automatisation ne se lit.
+  en 3 ; la cadence vaut 100 ms ; hors de KeePassXC, rien de l'automatisation ne se lit. De bout
+  en bout, contre WebView2, sur une copie de l'application d'essai nommée `KeePassXC`, jamais sur
+  le vrai coffre : `tests/essais_gardes.rs`, `copie_keepassxc_garde_son_champ` : le focus dans un
+  champ `type="password"`, `taper` refuse et `touche` refuse `Ctrl+A`, sans qu'aucune unité
+  parte, quand `Gauche` passe et arrive dans le champ, seule frappe reçue ; le focus dans une zone
+  de texte, un texte qui porte une tabulation est refusé sans une frappe, `touche Tab` passe et
+  porte le focus dans le mot de passe, où `taper` refuse alors ; le focus dans un champ
+  ordinaire, `taper` passe, et le champ reçoit le texte entier. Chaque lancement prouve d'abord,
+  par `focus`, que le focus de l'automatisation est dans le champ voulu.
 - **Le niveau d'un dialogue d'un autre processus** (« Le niveau d'intégrité se juge par
   comparaison ») : `src/domaine/gestes.rs`, `niveau_juge_pour_un_dialogue_d_un_autre_processus` et
   `garde_lit_entre_deux_puis_relit_le_premier_plan` ; `src/domaine/automatisation.rs`,
