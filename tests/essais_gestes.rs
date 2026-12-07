@@ -9,19 +9,19 @@
 //! compte d'événements qui ne doivent pas venir se fait après `CALME` ; une preuve négative a son
 //! témoin, une précondition vérifiée qui la rend probante.
 //!
-//! Quatre gestes sont la première lecture que l'automatisation fait de la page, celle dont
-//! Chromium ne sert qu'un arbre réduit (LE-3 du registre) : `invoquer` (un bouton, et l'élément
-//! sans Invoke), `focaliser`, `choisir` sur une case, et la lecture `defilables`. Leur essai vert
-//! dit donc aussi que le geste tient en première lecture. `defiler` n'y est pas essayé : il suit
-//! `defilables`. Un bouton radio n'offre pas son motif dans l'arbre réduit, et `choisir` y sort en
-//! 3 : l'essai du bouton radio attend d'abord l'arbre complet. `clic` et `molette` ne lisent pas
-//! l'automatisation.
+//! Trois gestes et une lecture sont la première lecture que l'automatisation fait de la page,
+//! celle dont Chromium ne sert qu'un arbre réduit (LE-3 du registre) : `invoquer` (un bouton, et
+//! l'élément sans Invoke, qu'il refuse), `focaliser`, `choisir` sur une case (la case, la lente et
+//! la fugace), et `defilables`. Leur essai dit donc ce que la commande fait sur cet arbre.
+//! `defiler` n'y est pas essayé : il suit `defilables`. Un bouton radio n'offre pas son motif dans
+//! l'arbre réduit, et `choisir` y sort en 3 : l'essai du bouton radio attend d'abord l'arbre
+//! complet. `clic` et `molette` ne lisent pas l'automatisation.
 //!
 //! Chaque essai du pointeur commence par `exiger_96_dpi` : ses points sont des positions CSS de la
 //! page, et ses comparaisons lisent la zone cliente depuis le processus des essais, qui n'est pas
-//! sensible au DPI. Seul `clic_clique_au_point` pose sa fenêtre en (100, 100) : les autres la
-//! posent ailleurs (`AILLEURS`), assez loin pour que le pointeur laissé par cet essai ne soit pas
-//! sur leur bouton « Cible ».
+//! sensible au DPI. `clic_clique_au_point` pose sa fenêtre en (100, 100) ; les autres essais qui
+//! visent le bouton « Cible » ou la roulette la posent en `AILLEURS`, assez loin pour que le
+//! pointeur laissé par cet essai ne soit pas sur leur bouton « Cible ».
 
 #![cfg(windows)]
 
@@ -54,8 +54,9 @@ const PLACE: [&str; 4] = ["--position", "100,100", "--taille", "800,600"];
 /// La place de la fenêtre des autres essais qui visent un point de la page : la même zone cliente,
 /// ailleurs à l'écran. L'écart à `PLACE`, 80 vers la droite et 40 vers le haut, dépasse la moitié
 /// du bouton « Cible », de 100 × 50 : le pointeur que `clic_clique_au_point` laisse au centre du
-/// sien n'est pas sur celui de cette fenêtre, et un clic qui presserait sans déplacer le pointeur
-/// n'y toucherait pas la cible.
+/// sien n'est pas sur celui de cette fenêtre, et le premier clic qui y presserait sans déplacer le
+/// pointeur ne toucherait pas la cible. Les clics suivants partent d'un pointeur déjà sur elle :
+/// le déplacement, seuls `clic_clique_au_point` et `clic_au_bord_du_bureau_virtuel` le prouvent.
 const AILLEURS: [&str; 4] = ["--position", "180,60", "--taille", "800,600"];
 
 /// Le centre du bouton « Cible », que la page pose en (300, 200), large de 100 et haut de 50, dans
@@ -276,7 +277,8 @@ fn choisir_coche_une_case() {
 /// La page n'a reçu qu'un clic et n'a écrit qu'un `change` ; une seconde bascule en donnerait deux
 /// de chaque. Que la sonde attende l'état, c'est le domaine qui le prouve
 /// (`choisir_attend_l_etat_avant_de_rebasculer`) : ici, la durée du geste s'écrit sans se juger,
-/// un `choisir` qui n'attend rien, celui de la case fugace, durant déjà autant que ce délai.
+/// un `choisir` qui n'attend pas ce délai, celui de la case fugace, durant déjà de 230 à 382 ms
+/// sur le runner.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn choisir_attend_une_case_lente() {
@@ -299,21 +301,33 @@ fn choisir_attend_une_case_lente() {
     assert!(etats(&t).contains(&"coche"), "{t}");
 }
 
+/// `choisir --type RadioButton --nom <nom> --dans <groupe>`.
+fn choisir_le_bouton_radio(profil: &Profil, nom: &str, groupe: &str) -> Sortie {
+    viser(
+        profil,
+        "choisir",
+        &["--type", "RadioButton", "--nom", nom, "--dans", groupe],
+    )
+}
+
 /// `choisir` choisit un bouton radio, que `--dans` désigne par son groupe : la page écrit le
 /// `change` de « Ronde », et la lecture le dit choisi. Puis `--dans` départage : la page porte
-/// trois boutons « Toutes », un par groupe, et `--dans Forme` choisit celui de « Forme », que le
-/// choix de « Ronde » vient de vider, sans toucher aux deux autres. Un `choisir` sourd à `--dans`
-/// refuserait trois éléments, ou viserait un bouton déjà choisi, qui ne reçoit rien. Le geste ne
-/// vient pas en première lecture :
-/// Chromium ne sert d'abord qu'un arbre réduit, où un bouton radio n'offre pas SelectionItem, et
-/// `choisir` y sort en 3, « l'élément n'offre ni Toggle ni SelectionItem », sans rien envoyer à la
-/// page (LE-3 du registre). L'essai attend donc que la lecture dise choisi le bouton « Toutes » du
-/// groupe, coché au chargement : c'est le témoin que l'arbre lu sert le choix des boutons radio.
-/// Il écrit chaque lecture faite pour cela : leur nombre dit quand l'arbre se complète. Cette
-/// attente se retire le jour où le domaine couvre la première lecture.
+/// trois boutons « Toutes », un par groupe, et `--dans Taille` choisit celui du groupe du milieu,
+/// et lui seul. Les témoins : l'essai a d'abord vidé les trois, en choisissant un autre bouton de
+/// chaque groupe, et la lecture n'en dit plus aucun choisi ; un `choisir` sourd à `--dans`, qu'il
+/// prenne le premier ou le dernier des trois, ferait donc écrire le `change` d'un autre « Toutes ».
+///
+/// Le geste ne vient pas en première lecture : Chromium ne sert d'abord qu'un arbre réduit, où un
+/// bouton radio n'offre pas SelectionItem, et `choisir` y sort en 3, « l'élément n'offre ni Toggle
+/// ni SelectionItem », sans rien envoyer à la page (LE-3 du registre). L'essai attend donc que la
+/// lecture dise choisi le bouton « Toutes » de « Forme », coché au chargement : c'est le témoin que
+/// l'arbre lu sert le choix des boutons radio. Il écrit chaque lecture faite pour cela : leur
+/// nombre dit quand l'arbre se complète. Cette attente se retire le jour où le domaine couvre la
+/// première lecture.
 #[ignore = "il pilote le bureau : la CI le lance"]
 #[test]
 fn choisir_un_bouton_radio_par_dans() {
+    const TOUTES: [&str; 3] = ["couleur-toutes", "taille-toutes", "forme-toutes"];
     let appli = lancer_appli(APPLI, &[]);
     let profil = Profil::neuf("radio");
     let mut lues = Vec::new();
@@ -330,39 +344,38 @@ fn choisir_un_bouton_radio_par_dans() {
         servi,
         "la lecture ne dit pas choisi le bouton coché au chargement : l'essai ne prouverait rien"
     );
-    let c = viser(
-        &profil,
-        "choisir",
-        &["--type", "RadioButton", "--nom", "Ronde", "--dans", "Forme"],
-    );
-    exiger_le_geste(&c);
+    exiger_le_geste(&choisir_le_bouton_radio(&profil, "Ronde", "Forme"));
     let change = attendre_un(&appli, "change", "forme-ronde");
     assert_eq!(change.etat, "true", "{:?}", appli.lignes());
     thread::sleep(CALME);
     let t = seule_ligne(&viser(&profil, "trouver", &["--id", "forme-ronde"]));
     assert!(etats(&t).contains(&"choisi"), "{t}");
-    assert!(
-        recus(&appli, "change", "forme-toutes").is_empty(),
-        "{:?}",
-        appli.lignes()
-    );
-    let c = viser(
-        &profil,
-        "choisir",
-        &[
-            "--type",
-            "RadioButton",
-            "--nom",
-            "Toutes",
-            "--dans",
-            "Forme",
-        ],
-    );
-    exiger_le_geste(&c);
-    let change = attendre_un(&appli, "change", "forme-toutes");
+    for (nom, groupe, id) in [
+        ("Rouge", "Couleur", "couleur-rouge"),
+        ("Petite", "Taille", "taille-petite"),
+    ] {
+        exiger_le_geste(&choisir_le_bouton_radio(&profil, nom, groupe));
+        let change = attendre_un(&appli, "change", id);
+        assert_eq!(change.etat, "true", "{:?}", appli.lignes());
+    }
+    thread::sleep(CALME);
+    for id in TOUTES {
+        assert!(
+            recus(&appli, "change", id).is_empty(),
+            "{id} : {:?}",
+            appli.lignes()
+        );
+        let t = seule_ligne(&viser(&profil, "trouver", &["--id", id]));
+        assert!(
+            !etats(&t).contains(&"choisi"),
+            "la lecture dit encore choisi un bouton vidé : l'essai ne prouverait rien ({t})"
+        );
+    }
+    exiger_le_geste(&choisir_le_bouton_radio(&profil, "Toutes", "Taille"));
+    let change = attendre_un(&appli, "change", "taille-toutes");
     assert_eq!(change.etat, "true", "{:?}", appli.lignes());
     thread::sleep(CALME);
-    for ailleurs in ["couleur-toutes", "taille-toutes"] {
+    for ailleurs in ["couleur-toutes", "forme-toutes"] {
         assert!(
             recus(&appli, "change", ailleurs).is_empty(),
             "{ailleurs} : {:?}",
@@ -461,7 +474,7 @@ fn clic_clique_au_point() {
 /// Le point se normalise juste jusqu'au bord du bureau virtuel : sur sa dernière colonne, aux neuf
 /// dixièmes de sa hauteur, le pointeur arrive au pixel visé, sur chaque axe. C'est l'essai qui
 /// départage l'échelle de la normalisation (ADR-0005, « Les gestes et l'ordre des gardes ») : un
-/// pixel avant dirait que Windows lit les coordonnées à l'échelle de 65 535, pas de 65 536. La
+/// pixel avant dirait que Windows lit les coordonnées à l'échelle de 65 535 sur `étendue − 1`. La
 /// fenêtre, de 400 × 300 et d'une seule couleur, se pose pour que ce point tombe vers le milieu de
 /// sa zone cliente, quelle que soit l'épaisseur de son cadre : elle déborde le bureau. Les
 /// témoins : le point est dans la zone cliente, la fenêtre de l'application est bien dessous, et le
@@ -513,7 +526,7 @@ fn clic_au_bord_du_bureau_virtuel() {
         apres,
         bord,
         "le pointeur n'est pas au point visé du bord du bureau virtuel {:?} : un pixel avant dit \
-         l'échelle de 65 535",
+         l'échelle de 65 535 sur l'étendue moins un",
         (vx, vy, vl, vh)
     );
 }
@@ -560,7 +573,7 @@ fn clic_droit_et_double() {
 }
 
 /// Un point de la zone cliente qu'une autre fenêtre recouvre, toujours au-dessus, est refusé : le
-/// clic irait à elle. Rien ne part, ni vers l'une ni vers l'autre. Les témoins : la copie couvre
+/// clic irait à elle. Aucune des deux ne reçoit de clic. Les témoins : la copie couvre
 /// bien ce point à l'écran, qui est dans la zone cliente de l'application ; puis un clic sur un
 /// point découvert de la même fenêtre passe, et la page l'écrit.
 #[ignore = "il pilote le bureau : la CI le lance"]
