@@ -1,7 +1,8 @@
 //! Les essais de bout en bout des gardes, contre l'application d'essai, sur le runner Windows de la
 //! CI : l'activation, le premier plan volé pendant une frappe, la fenêtre retenue parmi plusieurs,
 //! la liste de refus sur des copies renommées et sur les vrais Paramètres, la règle du champ de
-//! KeePassXC sur une copie nommée `KeePassXC`, jamais sur le vrai coffre, le verrou des gestes, le
+//! KeePassXC sur une copie nommée `KeePassXC`, jamais sur le vrai coffre, le refus d'une fenêtre
+//! plus élevée par un `pilote` lancé sous un jeton restreint ou abaissé, le verrou des gestes, le
 //! journal dans le profil redirigé, la sortie en UTF-8 et la version. Ils pilotent le bureau, et ne
 //! tournent jamais sur le poste (`CLAUDE.md` : la CI seule les lance).
 
@@ -13,6 +14,7 @@ use commun::Appli;
 use commun::CALME;
 use commun::DELAI;
 use commun::Evenement;
+use commun::Jeton;
 use commun::Profil;
 use commun::REGLE_ENFANT;
 use commun::REGLES_QUI_REFUSENT;
@@ -21,7 +23,9 @@ use commun::Sortie;
 use commun::est_reduite;
 use commun::fenetre_sans_titre_de;
 use commun::lancer_appli;
+use commun::niveau_du_processus;
 use commun::pilote;
+use commun::pilote_restreint;
 use commun::reduire_les_parametres;
 use commun::shell;
 use commun::sonder;
@@ -61,6 +65,15 @@ const DANS_UN_MOT_DE_PASSE: &str =
 /// nue, dans un champ de mot de passe de KeePassXC.
 const DEPLACEMENT_SEUL: &str = "KeePassXC : seules les touches de déplacement passent dans un champ \
                                 de mot de passe ; 0 unités sur 1 sont parties";
+
+/// Le refus d'une fenêtre dont le niveau d'intégrité dépasse celui de `pilote`.
+const PLUS_ELEVEE: &str = "fenêtre plus élevée que pilote";
+
+/// Le niveau d'intégrité haut, celui des essais sur le runner et de l'application qu'ils lancent.
+const NIVEAU_HAUT: u32 = 0x3000;
+
+/// Le journal de `pilote`, sous la racine d'un profil.
+const JOURNAL: &str = r"AppData\Local\pilote\journal.tsv";
 
 /// Vrai si la sortie de `fenetres` donne `premier-plan=oui` à la ligne du processus `processus`.
 fn premier_plan_a(fenetres: &Sortie, processus: &str) -> bool {
@@ -648,6 +661,105 @@ fn copie_keepassxc_garde_son_champ() {
     );
     thread::sleep(CALME);
     assert_eq!(copie.derniere_saisie("champ").as_deref(), Some("ab"));
+}
+
+/// Ce que `pilote` a rendu sous un jeton tiré, écrit sur la sortie d'erreur de l'essai avant tout
+/// jugement : son code, son message, sa sortie et le journal du profil restreint. Rend les lignes
+/// de ce journal, aucune s'il n'existe pas.
+fn dire_le_restreint(essai: &str, s: &Sortie, profil: &Profil) -> Vec<String> {
+    let journal = fs::read_to_string(profil.racine.join(JOURNAL)).unwrap_or_default();
+    let lignes: Vec<String> = journal.lines().map(String::from).collect();
+    eprintln!(
+        "{essai} : code {} ; message {:?} ; sortie {:?} ; journal {lignes:?} ; durée {:?}",
+        s.code,
+        s.message(),
+        s.lignes(),
+        s.duree
+    );
+    lignes
+}
+
+/// Exige que `journal` tienne une seule ligne, de six champs, celle de `sous_commande` au code
+/// `code`.
+fn exiger_la_ligne_du_journal(journal: &[String], sous_commande: &str, code: &str) {
+    assert_eq!(journal.len(), 1, "{journal:?}");
+    let champs: Vec<&str> = journal[0].split('\t').collect();
+    assert_eq!(champs.len(), 6, "{journal:?}");
+    assert_eq!((champs[2], champs[4]), (sous_commande, code), "{journal:?}");
+}
+
+/// `pilote`, sous le jeton restreint d'une session ordinaire, lit les fenêtres : `fenetres` sort
+/// en 0, liste l'application d'essai, et son journal tombe dans le profil. L'essai prouve le
+/// lancement sous ce jeton, le bureau, le journal et l'énumération, sans verrou ni niveau
+/// d'intégrité : il sépare ces causes du refus que jugent les deux essais suivants.
+#[ignore = "il pilote le bureau : la CI le lance"]
+#[test]
+fn pilote_restreint_lit_les_fenetres() {
+    let _appli = lancer_appli("appli-essai", &[]);
+    let profil = Profil::neuf("restreint-fenetres");
+    let s = pilote_restreint(&profil, &["fenetres"], Jeton::Restreint);
+    let journal = dire_le_restreint("fenetres au jeton restreint", &s, &profil);
+    assert_eq!(issue(&s), (0, String::new()));
+    let lignes = s.lignes();
+    let de_l_application = lignes
+        .iter()
+        .filter(|l| l.contains(" processus=appli-essai "))
+        .count();
+    assert_eq!(de_l_application, 1, "{lignes:?}");
+    exiger_la_ligne_du_journal(&journal, "fenetres", "0");
+}
+
+/// Le refus d'une fenêtre plus élevée que `pilote` (ADR-0005, « Le niveau d'intégrité se juge par
+/// comparaison »), `pilote` lancé sous `jeton`, au niveau moyen, contre l'application d'essai, qui
+/// tient du runner le niveau haut : `touche` sort en 1, « fenêtre plus élevée que pilote », sans
+/// qu'aucune frappe arrive, et le journal du profil garde la ligne du refus. Deux témoins : le
+/// niveau de l'application se lit haut avant le geste ; après le refus, la même touche, de `pilote`
+/// au niveau des essais, arrive à l'application, dont les événements auraient donc dit une frappe.
+fn refuser_une_fenetre_plus_elevee(nom: &str, jeton: Jeton) {
+    let appli = lancer_appli("appli-essai", &[]);
+    let niveau = niveau_du_processus(appli.pid);
+    eprintln!("{nom} : niveau de l'application {niveau:#x}");
+    assert_eq!(
+        niveau, NIVEAU_HAUT,
+        "l'application n'est pas au niveau haut"
+    );
+    let profil = Profil::neuf(nom);
+    let s = pilote_restreint(
+        &profil,
+        &["touche", "--fenetre", "appli-essai", "Tab"],
+        jeton,
+    );
+    let journal = dire_le_restreint(nom, &s, &profil);
+    assert_eq!(issue(&s), (1, PLUS_ELEVEE.to_string()));
+    assert!(s.sortie.is_empty(), "{:?}", s.lignes());
+    thread::sleep(CALME);
+    assert!(!a_recu_une_frappe(&appli), "{:?}", appli.lignes());
+    exiger_la_ligne_du_journal(&journal, "touche", "1");
+    let eleve = Profil::neuf(&format!("{nom}-temoin"));
+    let t = pilote(&eleve, &["touche", "--fenetre", "appli-essai", "Tab"], None);
+    assert_eq!(t.code, 0, "{}", t.message());
+    assert!(
+        appli.attendre("\"key\":\"Tab\"", DELAI),
+        "{:?}",
+        appli.lignes()
+    );
+}
+
+/// Sous le jeton restreint, celui d'une session ordinaire du poste (le groupe Administrateurs en
+/// refus seul, les privilèges retirés, le niveau moyen), `pilote` refuse une fenêtre plus élevée :
+/// il lit le niveau d'une cible élevée du même compte, et le compare au sien.
+#[ignore = "il pilote le bureau : la CI le lance"]
+#[test]
+fn refuse_une_fenetre_plus_elevee() {
+    refuser_une_fenetre_plus_elevee("plus-elevee-restreint", Jeton::Restreint);
+}
+
+/// Sous le jeton seulement abaissé au niveau moyen, où le groupe Administrateurs, actif, ouvre
+/// sûrement le jeton de la cible, `pilote` refuse de même : la comparaison des deux niveaux lus.
+#[ignore = "il pilote le bureau : la CI le lance"]
+#[test]
+fn refuse_une_fenetre_plus_elevee_au_jeton_abaisse() {
+    refuser_une_fenetre_plus_elevee("plus-elevee-abaisse", Jeton::Abaisse);
 }
 
 /// Un geste qui trouve le verrou tenu l'attend 5 s, puis refuse en 1.

@@ -130,10 +130,11 @@ jobs:
           name: pilote-essais
           # Les seuls fichiers de diagnostic que crée le module commun des essais, dans chaque
           # dossier jetable : les événements de chaque application, ceux du teneur du verrou, leur
-          # sortie d'erreur, l'erreur d'activer écrite par Git Bash, les captures de pilote (les
-          # PNG de la racine du dossier) et le journal de pilote. Les données de la WebView2 et les
-          # copies de l'exécutable, lourdes et sans diagnostic, restent exclues même si un motif
-          # s'élargit : les deux exclusions restent les dernières.
+          # sortie d'erreur, l'erreur d'activer écrite par Git Bash, les deux sorties de pilote
+          # lancé sous un jeton restreint ou abaissé (restreint-sortie.txt, restreint-erreur.txt),
+          # les captures de pilote (les PNG de la racine du dossier) et le journal de pilote. Les
+          # données de la WebView2 et les copies de l'exécutable, lourdes et sans diagnostic,
+          # restent exclues même si un motif s'élargit : les deux exclusions restent les dernières.
           path: |
             ${{ runner.temp }}/pilote-essais/*/evenements.txt
             ${{ runner.temp }}/pilote-essais/*/verrou.txt
@@ -141,6 +142,8 @@ jobs:
             ${{ runner.temp }}/pilote-essais/*/activer.txt
             ${{ runner.temp }}/pilote-essais/*/*.png
             ${{ runner.temp }}/pilote-essais/*/AppData/Local/pilote/journal.tsv
+            ${{ runner.temp }}/pilote-essais/*/restreint-sortie.txt
+            ${{ runner.temp }}/pilote-essais/*/restreint-erreur.txt
             !${{ runner.temp }}/pilote-essais/*/webview2/**
             !${{ runner.temp }}/pilote-essais/**/*.exe
           if-no-files-found: warn

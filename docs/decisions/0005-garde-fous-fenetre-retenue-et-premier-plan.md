@@ -5,7 +5,7 @@
 - **Amendé** le 2026-11-28 : tranche 2 du lot 1 — COM en MTA ; aucune valeur par le cache de l'automatisation ni par les motifs LegacyIAccessible et Text ; Ctrl+F6 interdite ; les boutons de la souris relâchés après un envoi inséré en partie
 - **Amendé** le 2026-12-05 : tranche 2 du lot 1 — Verr. Maj illisible refusée comme Verr. Maj allumée ; l'ordre des lectures, la réponse de W et l'ouverture de l'automatisation avant l'arbre ; `focus` jugé sur le premier plan accepté, puis sur l'arbre lu ; les fenêtres que W possède écartées selon leur processus ; le marquage relu juste avant chaque valeur, et une lecture ratée du marquage, d'une valeur ou du focus qui fait échouer la lecture ; la capture : la sensibilité au DPI exigée, le rognage au cadre de DWM, l'image vide ou toute noire en échec, le PNG écrit après les jugements, à la place d'un fichier existant ; la garde d'une unité, ses lectures d'entre-deux entre le premier plan accepté et une seule relecture, égale ; la règle du champ de KeePassXC à la place de son refus entier ; le niveau d'un dialogue d'un autre processus jugé avant sa première unité
 - **Amendé** le 2026-12-06 : tranche 2 du lot 1 — l'ordre des gestes de l'automatisation, la garde d'une unité avant chaque appel qui agit et non avant les sondes d'état de `choisir` ; l'appel qui agit compté comme un geste dès avant de partir ; `clic` et `molette` : la sensibilité au DPI exigée, le point relu et jugé à chaque unité, sa normalisation au quart de pixel, les boutons inversés échangés, le niveau de la fenêtre sous le point ; Verr. Maj lue sur un fil neuf ; les essais de bout en bout de la lecture et de la capture nommés dans « Confirmation »
-- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation » ; l'échelle de la normalisation du pointeur, mesurée au bord du bureau virtuel ; la liste de refus, ses tests du domaine et ses essais de bout en bout, puis les essais de bout en bout de la règle du champ de KeePassXC et de la capture refusée de ses fenêtres, nommés dans « Confirmation »
+- **Amendé** le 2026-12-07 : tranche 2 du lot 1 — les essais de bout en bout des gestes de l'automatisation et du pointeur nommés dans « Confirmation » ; l'échelle de la normalisation du pointeur, mesurée au bord du bureau virtuel ; la liste de refus, ses tests du domaine et ses essais de bout en bout, puis les essais de bout en bout de la règle du champ de KeePassXC et de la capture refusée de ses fenêtres, nommés dans « Confirmation » ; le niveau d'intégrité de P, ses tests du domaine et ses essais de bout en bout sous un jeton restreint, puis abaissé, nommés dans « Confirmation »
 
 ## Contexte
 
@@ -645,7 +645,9 @@ Précisé par le plan de la tranche 2 du lot 1, qu'Edouard a accepté le 28/11/2
 
 - Changer un refus demande une PR, relue, avec ses tests.
 - Une fenêtre plus élevée que `pilote` ne se pilote pas : sur le poste, la session non élevée est un
-  choix d'Edouard ; en CI, `pilote` et l'application d'essai tournent au même niveau.
+  choix d'Edouard ; en CI, `pilote` et l'application d'essai tournent au même niveau, sauf dans
+  les trois essais qui lancent `pilote` sous un jeton mis au niveau moyen (« Confirmation », le
+  niveau d'intégrité de P).
 - La frappe ne va jamais dans un autre dialogue de P : un dialogue sans propriétaire est une autre
   candidate, qui se vise par `--titre`.
 - Un `taper` coûte de l'ordre de 10 ms par unité : une session le compte dans ses attentes.
@@ -826,6 +828,25 @@ Les règles et les tests qui les tiennent, nommés par leur chemin :
   ordinaire, `taper` passe, et le champ reçoit le texte entier. Dans chaque lancement, `focus`
   prouve que le focus de l'automatisation est dans le champ voulu, avant tout `taper` et tout
   `touche` qui doit atteindre la garde du focus.
+- **Le niveau d'intégrité de P** (« Le niveau d'intégrité se juge par comparaison », position
+  6) : `src/domaine/gestes.rs`, `niveau_plus_haut_refuse_en_1`, `niveau_egal_ou_plus_bas_passe` et
+  `niveau_illisible_refuse_en_1` : un niveau plus haut que celui de `pilote` refuse en 1, comme un
+  niveau illisible, celui de P ou le sien, sans aucun geste ; un niveau égal ou plus bas passe. De
+  bout en bout, sur le runner, où les essais tournent au niveau haut : `tests/essais_gardes.rs`,
+  `pilote_restreint_lit_les_fenetres`, `refuse_une_fenetre_plus_elevee` et
+  `refuse_une_fenetre_plus_elevee_au_jeton_abaisse`. `pilote` y naît par `CreateProcessAsUserW`
+  sous un jeton tiré de celui des essais et mis au niveau moyen, dans un profil ouvert à ce niveau
+  et au compte des essais, contre l'application d'essai, qui tient des essais le niveau haut. Le
+  premier, au jeton restreint, sort `fenetres` en 0 et liste l'application : il prouve le
+  lancement, le bureau, le journal et l'énumération, sans verrou ni niveau, et sépare ces causes du
+  refus jugé ensuite. Le deuxième, au jeton restreint (`CreateRestrictedToken` : le groupe
+  Administrateurs en refus seul, les privilèges retirés), éprouve la configuration du poste : le
+  jeton filtré d'une session ordinaire lit le niveau d'une cible élevée du même compte, et `touche`
+  sort en 1, « fenêtre plus élevée que pilote ». Le troisième, au jeton seulement abaissé
+  (`DuplicateTokenEx`), où le groupe Administrateurs, actif, ouvre sûrement le jeton de la cible,
+  éprouve la comparaison des deux niveaux lus. Dans les deux, aucune frappe n'arrive, le journal du
+  profil garde la ligne du refus, et la même touche, d'un `pilote` au niveau des essais, arrive
+  ensuite à l'application.
 - **Le niveau d'un dialogue d'un autre processus** (« Le niveau d'intégrité se juge par
   comparaison ») : `src/domaine/gestes.rs`, `niveau_juge_pour_un_dialogue_d_un_autre_processus` et
   `garde_lit_entre_deux_puis_relit_le_premier_plan` ; `src/domaine/automatisation.rs`,

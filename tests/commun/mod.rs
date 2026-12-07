@@ -1,7 +1,9 @@
 //! Le module commun des essais de bout en bout : leurs dossiers et leurs profils jetables,
 //! l'application d'essai et ses copies, le teneur du verrou des gestes, `pilote` et les deux
-//! shells, et les lectures du bureau dont les essais jugent : le focus, les fenêtres, leurs
-//! rectangles, le pointeur, une capture relue, et les enfants d'une fenêtre dans l'automatisation ;
+//! shells, `pilote` sous un jeton restreint ou abaissé, tiré de celui des essais, et les lectures
+//! du bureau dont les essais jugent : le focus, les fenêtres, leurs rectangles, le pointeur, une
+//! capture relue, le niveau d'intégrité d'un processus, et les enfants d'une fenêtre dans
+//! l'automatisation ;
 //! et deux réglages du poste posés le temps d'un essai, Verr. Maj et les boutons de la souris
 //! inversés. Ces essais pilotent le bureau, et seule
 //! la CI les lance (`CLAUDE.md`) : chaque fonction publique, sauf `exiger_la_ci` elle-même, et
@@ -19,12 +21,15 @@ use pilote::domaine::processus::Processus;
 use pilote::domaine::processus::arbre;
 use pilote::domaine::refus::AUMID_PARAMETRES;
 use pilote::domaine::refus::CLASSE_CADRE;
+use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fs;
 use std::fs::File;
 use std::io::BufReader;
 use std::io::Write;
 use std::iter::Peekable;
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Child;
@@ -40,14 +45,45 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Foundation::ERROR_NO_MORE_FILES;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::HANDLE_FLAG_INHERIT;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::SetHandleInformation;
+use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::Foundation::WPARAM;
 use windows::Win32::Graphics::Dwm::DWMWA_EXTENDED_FRAME_BOUNDS;
 use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::Security::CheckTokenMembership;
+use windows::Win32::Security::CreateRestrictedToken;
+use windows::Win32::Security::CreateWellKnownSid;
+use windows::Win32::Security::DISABLE_MAX_PRIVILEGE;
+use windows::Win32::Security::DuplicateTokenEx;
+use windows::Win32::Security::GetLengthSid;
+use windows::Win32::Security::GetSidSubAuthority;
+use windows::Win32::Security::GetSidSubAuthorityCount;
+use windows::Win32::Security::GetTokenInformation;
+use windows::Win32::Security::IsValidSid;
+use windows::Win32::Security::PSID;
+use windows::Win32::Security::SECURITY_MAX_SID_SIZE;
+use windows::Win32::Security::SID_AND_ATTRIBUTES;
+use windows::Win32::Security::SecurityIdentification;
+use windows::Win32::Security::SecurityImpersonation;
+use windows::Win32::Security::SetTokenInformation;
+use windows::Win32::Security::TOKEN_ACCESS_MASK;
+use windows::Win32::Security::TOKEN_ADJUST_DEFAULT;
+use windows::Win32::Security::TOKEN_ASSIGN_PRIMARY;
+use windows::Win32::Security::TOKEN_DUPLICATE;
+use windows::Win32::Security::TOKEN_MANDATORY_LABEL;
+use windows::Win32::Security::TOKEN_QUERY;
+use windows::Win32::Security::TokenImpersonation;
+use windows::Win32::Security::TokenIntegrityLevel;
+use windows::Win32::Security::TokenPrimary;
+use windows::Win32::Security::WELL_KNOWN_SID_TYPE;
+use windows::Win32::Security::WinBuiltinAdministratorsSid;
+use windows::Win32::Security::WinMediumLabelSid;
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::CLSCTX_INPROC_SERVER;
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
@@ -63,13 +99,24 @@ use windows::Win32::System::Diagnostics::ToolHelp::PROCESSENTRY32W;
 use windows::Win32::System::Diagnostics::ToolHelp::Process32FirstW;
 use windows::Win32::System::Diagnostics::ToolHelp::Process32NextW;
 use windows::Win32::System::Diagnostics::ToolHelp::TH32CS_SNAPPROCESS;
+use windows::Win32::System::Threading::CREATE_UNICODE_ENVIRONMENT;
+use windows::Win32::System::Threading::CreateProcessAsUserW;
+use windows::Win32::System::Threading::DETACHED_PROCESS;
+use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::System::Threading::GetExitCodeProcess;
 use windows::Win32::System::Threading::GetProcessTimes;
 use windows::Win32::System::Threading::OpenMutexW;
 use windows::Win32::System::Threading::OpenProcess;
+use windows::Win32::System::Threading::OpenProcessToken;
+use windows::Win32::System::Threading::PROCESS_INFORMATION;
 use windows::Win32::System::Threading::PROCESS_NAME_WIN32;
 use windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
 use windows::Win32::System::Threading::QueryFullProcessImageNameW;
+use windows::Win32::System::Threading::STARTF_USESTDHANDLES;
+use windows::Win32::System::Threading::STARTUPINFOW;
 use windows::Win32::System::Threading::SYNCHRONIZATION_SYNCHRONIZE;
+use windows::Win32::System::Threading::TerminateProcess;
+use windows::Win32::System::Threading::WaitForSingleObject;
 use windows::Win32::UI::Accessibility::CUIAutomation8;
 use windows::Win32::UI::Accessibility::IUIAutomation;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
@@ -118,6 +165,7 @@ use windows::Win32::UI::WindowsAndMessaging::ShowWindow;
 use windows::Win32::UI::WindowsAndMessaging::WM_CLOSE;
 use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
 use windows::core::BOOL;
+use windows::core::PCWSTR;
 use windows::core::PWSTR;
 use windows::core::w;
 
@@ -174,9 +222,9 @@ pub fn exiger_la_ci() {
 /// Un dossier neuf, `%RUNNER_TEMP%\pilote-essais\<nom>-<pid>-<n>`, `<pid>` celui des essais et
 /// `<n>` le rang de l'appel : vidé s'il existait, puis créé. Quand un essai échoue ou que le job est
 /// annulé, l'étape de dépôt de la CI emporte les fichiers de diagnostic de chaque dossier :
-/// `evenements.txt`, `verrou.txt`, `erreur.txt`, `activer.txt`, les captures (`*.png`, à la racine
-/// du dossier) et le journal de `pilote`. Un fichier de diagnostic neuf ne part que si cette étape
-/// le nomme.
+/// `evenements.txt`, `verrou.txt`, `erreur.txt`, `activer.txt`, `restreint-sortie.txt`,
+/// `restreint-erreur.txt`, les captures (`*.png`, à la racine du dossier) et le journal de
+/// `pilote`. Un fichier de diagnostic neuf ne part que si cette étape le nomme.
 pub fn dossier_jetable(nom: &str) -> PathBuf {
     exiger_la_ci();
     let racine = std::env::var_os("RUNNER_TEMP").expect("RUNNER_TEMP manque");
@@ -679,6 +727,436 @@ fn executer(mut commande: Command, entree: Option<&[u8]>) -> Sortie {
         sortie: fin.stdout,
         erreur: fin.stderr,
         duree: debut.elapsed(),
+    }
+}
+
+/// La valeur de `SE_GROUP_INTEGRITY` (`windows`, `Win32_System_SystemServices`, une feature que le
+/// dépôt ne prend pas) : l'attribut du `TOKEN_MANDATORY_LABEL` que reçoit
+/// `SetTokenInformation(TokenIntegrityLevel)`.
+const SE_GROUP_INTEGRITY: u32 = 0x20;
+
+/// Le niveau d'intégrité haut, celui des essais sur le runner : le dernier sous-identifiant de
+/// S-1-16-12288.
+const NIVEAU_HAUT: u32 = 0x3000;
+
+/// Le niveau d'intégrité moyen, celui d'une session ordinaire, que reçoit le jeton tiré : le dernier
+/// sous-identifiant de S-1-16-8192.
+const NIVEAU_MOYEN: u32 = 0x2000;
+
+/// Le plus long que `pilote` met à finir sous un jeton tiré, en millisecondes.
+const RESTREINT_MAX_MS: u32 = 30_000;
+
+/// Les droits du jeton des essais ouvert pour en tirer un autre, que le jeton tiré garde : le
+/// dupliquer, l'assigner à un processus, le lire, et changer son niveau d'intégrité.
+const DROITS_DU_JETON: TOKEN_ACCESS_MASK = TOKEN_ACCESS_MASK(
+    TOKEN_DUPLICATE.0 | TOKEN_ASSIGN_PRIMARY.0 | TOKEN_QUERY.0 | TOKEN_ADJUST_DEFAULT.0,
+);
+
+/// Le jeton sous lequel `pilote_restreint` lance `pilote`, tiré de celui des essais (ADR-0005, « Le
+/// niveau d'intégrité se juge par comparaison »).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jeton {
+    /// Le jeton filtré d'une session ordinaire : le groupe Administrateurs en refus seul, les
+    /// privilèges retirés (`CreateRestrictedToken`, `DISABLE_MAX_PRIVILEGE`), puis le niveau moyen.
+    Restreint,
+    /// Le jeton des essais, dupliqué, au seul niveau abaissé : le groupe Administrateurs y reste
+    /// actif.
+    Abaisse,
+}
+
+/// Un handle de Windows, que `Drop` ferme.
+struct Poignee(HANDLE);
+
+impl Drop for Poignee {
+    fn drop(&mut self) {
+        // SAFETY: le handle appartient à la `Poignee`, et ne se ferme qu'ici.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// Le tampon d'un SID bien connu : `SECURITY_MAX_SID_SIZE` octets, alignés sur 4 comme un SID.
+type TamponDeSid = [u32; 17];
+
+const _: () = assert!(size_of::<TamponDeSid>() == SECURITY_MAX_SID_SIZE as usize);
+
+/// Le SID bien connu `sorte`, fait par `CreateWellKnownSid` ; panique s'il ne se fait pas.
+fn sid_connu(sorte: WELL_KNOWN_SID_TYPE) -> TamponDeSid {
+    let mut tampon: TamponDeSid = [0; 17];
+    let mut taille = SECURITY_MAX_SID_SIZE;
+    // SAFETY: le tampon fait `taille` octets, et vit le temps de l'appel.
+    unsafe {
+        CreateWellKnownSid(
+            sorte,
+            None,
+            Some(PSID(tampon.as_mut_ptr().cast())),
+            &raw mut taille,
+        )
+    }
+    .unwrap_or_else(|e| panic!("CreateWellKnownSid({}) : {e}", sorte.0));
+    tampon
+}
+
+/// Une étiquette d'intégrité et son SID, d'un seul tenant : `SetTokenInformation` en reçoit la
+/// taille de l'étiquette plus celle du SID.
+#[repr(C)]
+struct Etiquette {
+    tete: TOKEN_MANDATORY_LABEL,
+    sid: TamponDeSid,
+}
+
+/// Le niveau d'intégrité que porte `jeton`, lu comme `pilote` le lit (`src/bureau/processus.rs`) :
+/// le dernier sous-identifiant du SID de son étiquette ; `None` en toute erreur.
+fn niveau_du_jeton(jeton: HANDLE) -> Option<u32> {
+    let mut taille_lue = 0u32;
+    // SAFETY: le premier appel ne demande que la taille et échoue par construction ; le second
+    // reçoit un tampon d'au moins cette taille, avec la taille réelle de ce tampon en octets.
+    let _ =
+        unsafe { GetTokenInformation(jeton, TokenIntegrityLevel, None, 0, &raw mut taille_lue) };
+    let longueur = usize::try_from(taille_lue).ok()?;
+    if longueur < size_of::<TOKEN_MANDATORY_LABEL>() {
+        return None;
+    }
+    let mut tampon = vec![0u64; longueur.div_ceil(size_of::<u64>())];
+    let octets = u32::try_from(size_of_val(tampon.as_slice())).ok()?;
+    unsafe {
+        GetTokenInformation(
+            jeton,
+            TokenIntegrityLevel,
+            Some(tampon.as_mut_ptr().cast()),
+            octets,
+            &raw mut taille_lue,
+        )
+    }
+    .ok()?;
+    // SAFETY: le tampon, fait de `u64`, est aligné assez pour l'étiquette que Windows écrit en
+    // tête. Le SID qu'elle désigne est dans le même tampon, vivant jusqu'au retour, et se vérifie
+    // avant toute lecture ; son sous-identifiant, un `u32`, se lit sans exiger d'alignement.
+    let etiquette = unsafe { tampon.as_ptr().cast::<TOKEN_MANDATORY_LABEL>().read() };
+    let sid = etiquette.Label.Sid;
+    if sid.is_invalid() || !unsafe { IsValidSid(sid) }.as_bool() {
+        return None;
+    }
+    let compte = unsafe { *GetSidSubAuthorityCount(sid) };
+    let dernier = compte.checked_sub(1)?;
+    Some(unsafe { GetSidSubAuthority(sid, u32::from(dernier)).read_unaligned() })
+}
+
+/// Le niveau d'intégrité du jeton de `processus`, nommé `qui` dans la panique ; panique s'il ne se
+/// lit pas.
+fn niveau_du_jeton_de(processus: HANDLE, qui: &str) -> u32 {
+    let mut jeton = HANDLE::default();
+    // SAFETY: le jeton ouvert appartient à la `Poignee`, qui le ferme.
+    unsafe { OpenProcessToken(processus, TOKEN_QUERY, &raw mut jeton) }
+        .unwrap_or_else(|e| panic!("OpenProcessToken ({qui}) : {e}"));
+    let jeton = Poignee(jeton);
+    niveau_du_jeton(jeton.0)
+        .unwrap_or_else(|| panic!("le niveau d'intégrité de {qui} ne se lit pas"))
+}
+
+/// Le niveau d'intégrité du processus `pid` (0x2000 moyen, 0x3000 haut) ; panique s'il ne se lit
+/// pas.
+pub fn niveau_du_processus(pid: u32) -> u32 {
+    exiger_la_ci();
+    // SAFETY: le handle ouvert appartient à la `Poignee`, qui le ferme.
+    let processus = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+        .map(Poignee)
+        .unwrap_or_else(|e| panic!("OpenProcess({pid}) : {e}"));
+    niveau_du_jeton_de(processus.0, &format!("du processus {pid}"))
+}
+
+/// Le niveau d'intégrité des essais eux-mêmes ; panique s'il ne se lit pas.
+pub fn niveau_des_essais() -> u32 {
+    exiger_la_ci();
+    // SAFETY: le pseudo-handle de `GetCurrentProcess` ne se ferme pas.
+    niveau_du_jeton_de(unsafe { GetCurrentProcess() }, "des essais")
+}
+
+/// Vrai si le groupe `groupe` est actif dans `jeton`, jugé par `CheckTokenMembership` sur un jeton
+/// d'emprunt tiré de lui : un groupe en refus seul n'y est pas actif. Panique si l'emprunt ou le
+/// jugement échoue.
+fn groupe_actif(jeton: &Poignee, groupe: &TamponDeSid) -> bool {
+    let mut emprunt = HANDLE::default();
+    // SAFETY: le jeton d'emprunt appartient à la `Poignee`, qui le ferme ; le SID et `membre`
+    // vivent le temps de l'appel.
+    unsafe {
+        DuplicateTokenEx(
+            jeton.0,
+            TOKEN_QUERY,
+            None,
+            SecurityIdentification,
+            TokenImpersonation,
+            &raw mut emprunt,
+        )
+    }
+    .unwrap_or_else(|e| panic!("DuplicateTokenEx (le jeton d'emprunt) : {e}"));
+    let emprunt = Poignee(emprunt);
+    let mut membre = BOOL::default();
+    unsafe {
+        CheckTokenMembership(
+            Some(emprunt.0),
+            PSID(groupe.as_ptr().cast_mut().cast()),
+            &raw mut membre,
+        )
+    }
+    .unwrap_or_else(|e| panic!("CheckTokenMembership : {e}"));
+    membre.as_bool()
+}
+
+/// Le jeton `sorte`, tiré de celui des essais et mis au niveau moyen. Vérifié avant de servir : son
+/// niveau lu vaut 0x2000 ; le groupe Administrateurs y est inactif pour `Restreint`, actif pour
+/// `Abaisse`. Toute étape qui échoue panique, avec son nom.
+fn tirer_le_jeton(sorte: Jeton) -> Poignee {
+    let mut source = HANDLE::default();
+    // SAFETY: le pseudo-handle de `GetCurrentProcess` ne se ferme pas ; chaque jeton ouvert ou fait
+    // appartient à une `Poignee`, qui le ferme ; les SID et l'étiquette vivent le temps des appels
+    // qui les lisent.
+    unsafe { OpenProcessToken(GetCurrentProcess(), DROITS_DU_JETON, &raw mut source) }
+        .unwrap_or_else(|e| panic!("OpenProcessToken (le jeton des essais) : {e}"));
+    let source = Poignee(source);
+    let administrateurs = sid_connu(WinBuiltinAdministratorsSid);
+    let mut tire = HANDLE::default();
+    match sorte {
+        Jeton::Restreint => {
+            let refuses = [SID_AND_ATTRIBUTES {
+                Sid: PSID(administrateurs.as_ptr().cast_mut().cast()),
+                Attributes: 0,
+            }];
+            unsafe {
+                CreateRestrictedToken(
+                    source.0,
+                    DISABLE_MAX_PRIVILEGE,
+                    Some(&refuses),
+                    None,
+                    None,
+                    &raw mut tire,
+                )
+            }
+            .unwrap_or_else(|e| panic!("CreateRestrictedToken : {e}"));
+        }
+        Jeton::Abaisse => unsafe {
+            DuplicateTokenEx(
+                source.0,
+                DROITS_DU_JETON,
+                None,
+                SecurityImpersonation,
+                TokenPrimary,
+                &raw mut tire,
+            )
+        }
+        .unwrap_or_else(|e| panic!("DuplicateTokenEx (le jeton abaissé) : {e}")),
+    }
+    let tire = Poignee(tire);
+    let mut etiquette = Etiquette {
+        tete: TOKEN_MANDATORY_LABEL::default(),
+        sid: sid_connu(WinMediumLabelSid),
+    };
+    etiquette.tete.Label = SID_AND_ATTRIBUTES {
+        Sid: PSID((&raw mut etiquette.sid).cast()),
+        Attributes: SE_GROUP_INTEGRITY,
+    };
+    let taille = u32::try_from(size_of::<TOKEN_MANDATORY_LABEL>())
+        .expect("la taille de l'étiquette")
+        + unsafe { GetLengthSid(etiquette.tete.Label.Sid) };
+    unsafe {
+        SetTokenInformation(
+            tire.0,
+            TokenIntegrityLevel,
+            (&raw const etiquette).cast(),
+            taille,
+        )
+    }
+    .unwrap_or_else(|e| panic!("SetTokenInformation(TokenIntegrityLevel) ({sorte:?}) : {e}"));
+    let niveau = niveau_du_jeton(tire.0);
+    assert!(
+        niveau == Some(NIVEAU_MOYEN),
+        "le jeton {sorte:?} n'est pas au niveau moyen : {niveau:x?}"
+    );
+    let actif = groupe_actif(&tire, &administrateurs);
+    assert!(
+        actif == (sorte == Jeton::Abaisse),
+        "le jeton {sorte:?} : groupe Administrateurs actif = {actif}"
+    );
+    tire
+}
+
+/// Ouvre `profil` à un processus du niveau moyen que le groupe Administrateurs ne sert plus : le
+/// dossier se marque au niveau moyen (`icacls /setintegritylevel (OI)(CI)M /T /Q`), puis s'ouvre
+/// en entier au compte des essais (`icacls /grant <compte>:(OI)(CI)F /T /Q`), comme le profil d'une
+/// session ordinaire est à son compte : un dossier né d'un processus élevé peut n'être ouvert
+/// qu'aux Administrateurs. Panique si `icacls` ne sort pas en 0.
+fn ouvrir_au_niveau_moyen(profil: &Profil) {
+    let icacls = dossier_de_la_variable("SystemRoot").join(r"System32\icacls.exe");
+    assert!(icacls.is_file(), "{} manque", icacls.display());
+    let compte = std::env::var("USERNAME").expect("USERNAME manque");
+    let droit = format!("{compte}:(OI)(CI)F");
+    for options in [
+        ["/setintegritylevel", "(OI)(CI)M", "/T", "/Q"],
+        ["/grant", droit.as_str(), "/T", "/Q"],
+    ] {
+        let mut commande = Command::new(&icacls);
+        commande.arg(&profil.racine).args(options);
+        let s = executer(commande, None);
+        assert!(
+            s.code == 0,
+            "icacls {} : code {} ; {:?} ; {}",
+            options[0],
+            s.code,
+            s.lignes(),
+            s.message()
+        );
+    }
+}
+
+/// `texte`, en UTF-16, terminé par un zéro.
+fn utf16z(texte: &OsStr) -> Vec<u16> {
+    texte.encode_wide().chain([0]).collect()
+}
+
+/// La ligne de commande `programme args…`, en UTF-16, terminée par un zéro. Rien n'y est cité :
+/// panique si le chemin ou un argument est vide, ou porte une espace, une tabulation ou un
+/// guillemet.
+fn ligne_de_commande(programme: &Path, args: &[&str]) -> Vec<u16> {
+    let programme = programme.to_str().expect("le chemin de pilote, en UTF-8");
+    let mots: Vec<&str> = [programme]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect();
+    for mot in &mots {
+        assert!(
+            !mot.is_empty() && !mot.contains([' ', '\t', '"']),
+            "pilote_restreint ne cite aucun argument : {mot:?}"
+        );
+    }
+    utf16z(OsStr::new(&mots.join(" ")))
+}
+
+/// Le bloc d'environnement d'un processus lancé dans `profil` : l'environnement des essais, entier,
+/// où les variables du profil remplacent les leurs ; trié par nom sans égard à la casse, chaque
+/// `nom=valeur` en UTF-16 terminé par un zéro, le bloc par un zéro de plus.
+fn bloc_d_environnement(profil: &Profil) -> Vec<u16> {
+    let mut variables: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    for (nom, valeur) in profil.variables() {
+        variables.retain(|(n, _)| !n.eq_ignore_ascii_case(nom));
+        variables.push((OsString::from(nom), valeur));
+    }
+    variables.sort_by_key(|(nom, _)| nom.to_string_lossy().to_uppercase());
+    let mut bloc = Vec::new();
+    for (nom, valeur) in &variables {
+        bloc.extend(nom.encode_wide());
+        bloc.push(u16::from(b'='));
+        bloc.extend(valeur.encode_wide());
+        bloc.push(0);
+    }
+    bloc.push(0);
+    bloc
+}
+
+/// Le fichier `chemin`, créé vide, ou `NUL` ouvert en lecture pour `None`, que l'enfant hérite ;
+/// panique s'il ne s'ouvre pas ou ne se rend pas héritable.
+fn fichier_herite(chemin: Option<&Path>) -> File {
+    let fichier = match chemin {
+        Some(chemin) => {
+            File::create(chemin).unwrap_or_else(|e| panic!("{} : {e}", chemin.display()))
+        }
+        None => File::open("NUL").unwrap_or_else(|e| panic!("NUL : {e}")),
+    };
+    // SAFETY: le handle est celui du fichier, ouvert.
+    unsafe {
+        SetHandleInformation(
+            HANDLE(fichier.as_raw_handle()),
+            HANDLE_FLAG_INHERIT.0,
+            HANDLE_FLAG_INHERIT,
+        )
+    }
+    .unwrap_or_else(|e| panic!("SetHandleInformation : {e}"));
+    fichier
+}
+
+/// Lance `pilote` sur `args`, dans `profil`, par `CreateProcessAsUserW` sous un jeton tiré de celui
+/// des essais (ADR-0005, « Le niveau d'intégrité se juge par comparaison »), et rend ce qu'il a
+/// rendu. Le profil s'ouvre d'abord au niveau moyen et au compte des essais ; les sorties de
+/// `pilote` vont dans `restreint-sortie.txt` et `restreint-erreur.txt` du profil, que l'étape de
+/// dépôt emporte ; son entrée est `NUL`, son bureau `winsta0\default`, son environnement celui du
+/// profil, et il naît sans console. Il a 30 s : au-delà, il est tué, et l'appel panique.
+///
+/// Avant de lancer, trois preuves, chacune avec sa panique : les essais sont au niveau haut (sinon
+/// « le runner n'est pas élevé : l'essai ne prouverait rien ») ; le jeton tiré se lit au niveau
+/// moyen ; le groupe Administrateurs y est inactif pour `Jeton::Restreint`, actif pour
+/// `Jeton::Abaisse`. Un lancement que Windows refuse panique aussi.
+pub fn pilote_restreint(profil: &Profil, args: &[&str], jeton: Jeton) -> Sortie {
+    exiger_la_ci();
+    let niveau = niveau_des_essais();
+    assert!(
+        niveau == NIVEAU_HAUT,
+        "le runner n'est pas élevé : l'essai ne prouverait rien (niveau {niveau:#x})"
+    );
+    let tire = tirer_le_jeton(jeton);
+    ouvrir_au_niveau_moyen(profil);
+    let chemin_sortie = profil.racine.join("restreint-sortie.txt");
+    let chemin_erreur = profil.racine.join("restreint-erreur.txt");
+    let entree = fichier_herite(None);
+    let sortie = fichier_herite(Some(&chemin_sortie));
+    let erreur = fichier_herite(Some(&chemin_erreur));
+    let exe = Path::new(env!("CARGO_BIN_EXE_pilote"));
+    let programme = utf16z(exe.as_os_str());
+    let mut ligne = ligne_de_commande(exe, args);
+    let environnement = bloc_d_environnement(profil);
+    let mut bureau = utf16z(OsStr::new(r"winsta0\default"));
+    let demarrage = STARTUPINFOW {
+        cb: u32::try_from(size_of::<STARTUPINFOW>()).expect("la taille de STARTUPINFOW"),
+        lpDesktop: PWSTR(bureau.as_mut_ptr()),
+        dwFlags: STARTF_USESTDHANDLES,
+        hStdInput: HANDLE(entree.as_raw_handle()),
+        hStdOutput: HANDLE(sortie.as_raw_handle()),
+        hStdError: HANDLE(erreur.as_raw_handle()),
+        ..Default::default()
+    };
+    let mut lance = PROCESS_INFORMATION::default();
+    let debut = Instant::now();
+    // SAFETY: le programme, la ligne, le bureau et le bloc d'environnement, en UTF-16 terminés par
+    // un zéro (deux pour le bloc), vivent jusqu'après l'appel, comme les trois fichiers hérités et
+    // le jeton ; les deux handles rendus appartiennent chacun à une `Poignee`, qui le ferme.
+    unsafe {
+        CreateProcessAsUserW(
+            Some(tire.0),
+            PCWSTR(programme.as_ptr()),
+            Some(PWSTR(ligne.as_mut_ptr())),
+            None,
+            None,
+            true,
+            CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS,
+            Some(environnement.as_ptr().cast()),
+            PCWSTR::null(),
+            &raw const demarrage,
+            &raw mut lance,
+        )
+    }
+    .unwrap_or_else(|e| panic!("CreateProcessAsUserW ({jeton:?}) : {e}"));
+    let processus = Poignee(lance.hProcess);
+    let _fil = Poignee(lance.hThread);
+    drop((entree, sortie, erreur));
+    // SAFETY: le handle du processus vit jusqu'à la fin de la fonction.
+    let attente = unsafe { WaitForSingleObject(processus.0, RESTREINT_MAX_MS) };
+    if attente != WAIT_OBJECT_0 {
+        let _ = unsafe { TerminateProcess(processus.0, 1) };
+        panic!(
+            "pilote sous le jeton {jeton:?} n'a pas fini en 30 s ({attente:?}) ; sortie : {:?} ; \
+             erreur : {:?}",
+            fs::read_to_string(&chemin_sortie),
+            fs::read_to_string(&chemin_erreur)
+        );
+    }
+    let duree = debut.elapsed();
+    let mut code = 0u32;
+    unsafe { GetExitCodeProcess(processus.0, &raw mut code) }
+        .unwrap_or_else(|e| panic!("GetExitCodeProcess : {e}"));
+    Sortie {
+        code: i32::try_from(code).unwrap_or(-1),
+        sortie: fs::read(&chemin_sortie)
+            .unwrap_or_else(|e| panic!("{} : {e}", chemin_sortie.display())),
+        erreur: fs::read(&chemin_erreur)
+            .unwrap_or_else(|e| panic!("{} : {e}", chemin_erreur.display())),
+        duree,
     }
 }
 
